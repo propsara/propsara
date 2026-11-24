@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SaraProps | Plots for Sale</title>
+<meta name="description" content="Browse verified residential and commercial plots. Search by price, facing, size and location.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header><div class="wrap bar">
+  <a class="logo" href="#">Sara<span>Props</span></a>
+  <nav>
+    <a href="#search">Buy</a><a href="#map-sec">Map</a><a href="#why">Insights</a><a href="#contact">Contact</a>
+    <a class="btn" href="#contact">Post Property</a>
+  </nav>
+</div></header>
+
+<div class="hero"><div class="wrap">
+  <small>PLOTS • PROJECTS • VENTURES</small>
+  <h1>Find your next plot with confidence</h1>
+  <p>Search verified residential and commercial plots, explore them on a map, and talk to us directly on WhatsApp.</p>
+  <div class="row"><a class="btn" style="background:var(--accent);color:#2a1f00" href="#search">Search plots</a><a class="btn alt" style="color:#fff;border-color:#fff" href="#contact">Submit buyer requirement</a></div>
+</div></div>
+
+<div class="wrap"><div class="panel" id="search">
+  <div class="filters">
+    <div><label for="fType">Property type</label><select id="fType"><option value="">Any</option><option>Residential</option><option>Commercial</option></select></div>
+    <div><label for="fVillage">Location</label><select id="fVillage"><option value="">Any</option></select></div>
+    <div><label for="fFacing">Facing</label><select id="fFacing"><option value="">Any</option><option>East</option><option>West</option><option>North</option><option>South</option></select></div>
+    <div><label for="fSize">Min size (sq.yd)</label><select id="fSize"><option value="0">Any</option><option>120</option><option>200</option><option>300</option><option>500</option></select></div>
+    <div><label for="fPrice">Max total price</label><select id="fPrice"><option value="0">Any</option><option value="2500000">Under ₹25L</option><option value="5000000">Under ₹50L</option><option value="10000000">Under ₹1 Cr</option></select></div>
+    <div><label for="fSort">Sort</label><select id="fSort"><option value="new">Newest</option><option value="lo">Price: low to high</option><option value="hi">Price: high to low</option></select></div>
+    <button class="btn alt" id="clear">Clear</button>
+  </div>
+</div></div>
+
+<section><div class="wrap">
+  <div class="meta"><h2 id="count">Plots</h2><span id="favCount"></span></div>
+  <div class="grid" id="list"></div>
+  <p id="empty" class="muted" hidden>No plots match your filters.</p>
+</div></section>
+
+<section class="alt" id="map-sec"><div class="wrap">
+  <h2>Explore plots on the map</h2>
+  <p class="muted">Pins are approximate. Contact us for exact location.</p>
+  <div id="map"></div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>Smart tools</h2>
+  <div class="cards3">
+    <div class="feat"><h3>Plot Intelligence</h3><p class="muted">Look up facing, road width, nearby infrastructure and price trend for a plot.</p></div>
+    <div class="feat"><h3>Compare plots</h3><p class="muted">Put plots side by side on size, facing and price per sq.yd.</p></div>
+    <div class="feat"><h3>Price insights</h3><p class="muted">Track average rates by village to buy at the right time.</p></div>
+  </div>
+  <div class="stats" style="margin-top:28px"><div><b id="sTotal">0</b>Listings</div><div><b id="sAvg">0</b>Avg ₹/sq.yd</div><div><b id="sVill">0</b>Locations</div></div>
+</div></section>
+
+<section class="alt" id="why"><div class="wrap">
+  <h2>Why buy with SaraProps?</h2>
+  <div class="cards3">
+    <div class="feat"><b>Verified listings</b><p class="muted">Every plot is checked before it goes live.</p></div>
+    <div class="feat"><b>Direct contact</b><p class="muted">Call or WhatsApp on any listing, no middle layers.</p></div>
+    <div class="feat"><b>Local expertise</b><p class="muted">Guidance on documents, pricing and site visits.</p></div>
+  </div>
+</div></section>
+
+<section id="contact"><div class="wrap">
+  <h2>Tell us what you need</h2>
+  <form class="lead" id="lead">
+    <div><label for="lName">Name</label><input id="lName" required></div>
+    <div><label for="lPhone">WhatsApp number</label><input id="lPhone" required inputmode="tel" placeholder="+91 …"></div>
+    <div><label for="lMsg">Requirement or property details</label><textarea id="lMsg" rows="4" placeholder="e.g. East-facing 200 sq.yd residential plot under ₹50L"></textarea></div>
+    <button class="btn wa" type="submit">Send on WhatsApp</button>
+  </form>
+</div></section>
+
+<footer><div class="wrap">© <span id="yr"></span> SaraProps. Listings are indicative; verify documents before purchase. <a href="#">Terms</a> · <a href="#">Privacy</a></div></footer>
+<a class="wafab" id="fab" href="#" target="_blank" rel="noopener">WhatsApp</a>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
