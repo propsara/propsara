@@ -28,7 +28,7 @@ function Layout() {
   const { user, logout, favs } = useAuth();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
-  useEffect(() => { setOpen(false); window.scrollTo(0, 0); }, [loc.pathname]);
+  useEffect(() => { setOpen(false); window.scrollTo({ top: 0, left: 0, behavior: "instant" }); }, [loc.pathname]);
   return (
     <>
       <header className="site"><div className="wrap bar">
