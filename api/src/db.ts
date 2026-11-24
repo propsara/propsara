@@ -88,6 +88,9 @@ CREATE TABLE IF NOT EXISTS plots (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE plots ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+-- Whether a listing is on the market, separate from review status: active, inactive (hidden by the seller) or sold.
+ALTER TABLE plots ADD COLUMN IF NOT EXISTS availability TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE plots ADD COLUMN IF NOT EXISTS sold_at TIMESTAMPTZ;
 -- Owners can keep the plot number private from everyone except themselves and admins.
 ALTER TABLE plots ADD COLUMN IF NOT EXISTS hide_plot_code BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE plots ADD COLUMN IF NOT EXISTS approval_authority TEXT NOT NULL DEFAULT '';

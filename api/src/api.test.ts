@@ -92,6 +92,23 @@ test("auth and post-property moderation flow", async () => {
   assert.equal(edited.body.status, "pending");
   await call("PATCH", `/admin/plots/${id}/status`, { status: "approved" }, admin);
 
+  // Availability: inactive hides it, sold keeps the page but takes it out of search and enquiries.
+  const inList = async () => (await call("GET", "/plots")).body.items.some((x: any) => x.id === id);
+  assert.equal(await inList(), true);
+  assert.equal((await call("PATCH", `/plots/${id}/availability`, { availability: "inactive" }, other)).status, 403);
+  assert.equal((await call("PATCH", `/plots/${id}/availability`, { availability: "bogus" }, token)).status, 400);
+  assert.equal((await call("PATCH", `/plots/${id}/availability`, { availability: "inactive" }, token)).body.availability, "inactive");
+  assert.equal(await inList(), false);
+  assert.equal((await call("GET", `/plots/${id}`)).status, 404, "inactive is hidden from the public");
+  assert.equal((await call("GET", `/plots/${id}`, undefined, token)).status, 200, "but not from its owner");
+  const sold = (await call("PATCH", `/plots/${id}/availability`, { availability: "sold" }, token)).body;
+  assert.equal(sold.availability, "sold"); assert.ok(sold.soldAt);
+  assert.equal(await inList(), false);
+  assert.equal((await call("GET", `/plots/${id}`)).body.availability, "sold", "a shared link still opens, marked sold");
+  assert.equal((await call("POST", "/enquiries", { plotId: id, name: "Buyer", phone: "9876500000", message: "Hi", consent: true })).status, 409);
+  assert.equal((await call("PATCH", `/plots/${id}/availability`, { availability: "active" }, token)).body.soldAt, null);
+  assert.equal(await inList(), true);
+
   // Favorites were removed.
   assert.equal((await call("PUT", `/favorites/${id}`, undefined, token)).status, 404);
 

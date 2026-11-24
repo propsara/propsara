@@ -59,7 +59,7 @@ export async function posters(db: Db, ownerIds: (number | null)[]) {
   const { rows } = await db.query(
     `SELECT u.id, u.name, u.email, u.phone, u.email_verified, u.phone_verified, u.account_type, u.role, u.created_at,
             (SELECT count(*)::int FROM plots p WHERE p.owner_id = u.id) AS listings,
-            (SELECT count(*)::int FROM plots p WHERE p.owner_id = u.id AND p.status = 'approved') AS live
+            (SELECT count(*)::int FROM plots p WHERE p.owner_id = u.id AND p.status = 'approved' AND p.availability = 'active') AS live
      FROM users u WHERE u.id = ANY($1::int[])`, [ids]);
   for (const u of rows as any[]) {
     map.set(u.id, { id: u.id, name: u.name, email: u.email ?? "", phone: u.phone ?? "", emailVerified: !!u.email_verified, phoneVerified: !!u.phone_verified, accountType: u.account_type,
@@ -69,7 +69,7 @@ export async function posters(db: Db, ownerIds: (number | null)[]) {
 }
 
 export const COLS = `id, owner_id, plot_code, title, village, type, facing, size_sq_yd, price_per_sq_yd,
-  (size_sq_yd::bigint * price_per_sq_yd)::float8 AS total_price, landmark, lat, lng, description, status, badge, created_at, approved_at,
+  (size_sq_yd::bigint * price_per_sq_yd)::float8 AS total_price, landmark, lat, lng, description, status, availability, sold_at, badge, created_at, approved_at,
   hide_plot_code, approval_authority, approval_number, docs, verified_owner, verified_approval, verified_docs,
   (SELECT ph.id FROM plot_photos ph WHERE ph.plot_id = plots.id ORDER BY ph.position, ph.id LIMIT 1) AS cover_photo_id,
   (SELECT count(*)::int FROM plot_photos ph WHERE ph.plot_id = plots.id) AS photo_count`;
@@ -91,6 +91,8 @@ export const toPlot = (r: any) => ({
   lng: r.lng,
   description: r.description,
   status: r.status,
+  availability: r.availability ?? "active",
+  soldAt: r.sold_at ?? null,
   badge: r.badge,
   createdAt: r.created_at,
   approvedAt: r.approved_at,
@@ -132,7 +134,7 @@ export function plotsRouter(db: Db, cfg: Config) {
   async function assertCodeFree(code: string, exceptId?: number) {
     if (!code) return;
     const dup = (await db.query(
-      "SELECT id FROM plots WHERE lower(plot_code) = lower($1) AND status IN ('pending', 'approved') AND ($2::int IS NULL OR id <> $2) LIMIT 1",
+      "SELECT id FROM plots WHERE lower(plot_code) = lower($1) AND status IN ('pending', 'approved') AND availability <> 'sold' AND ($2::int IS NULL OR id <> $2) LIMIT 1",
       [code, exceptId ?? null])).rows[0];
     if (dup) throw new HttpError(409, "A listing for this plot code already exists on SaraProps, either live or waiting for review.");
   }
@@ -146,10 +148,10 @@ export function plotsRouter(db: Db, cfg: Config) {
   r.get("/meta", async (_req, res) => {
     const v = await db.query<{ village: string; n: number; avg: number }>(
       `SELECT village, count(*)::int AS n, avg(price_per_sq_yd)::float8 AS avg
-       FROM plots WHERE status = 'approved' GROUP BY village ORDER BY village`);
+       FROM plots WHERE status = 'approved' AND availability = 'active' GROUP BY village ORDER BY village`);
     const total = v.rows.reduce((s, x) => s + x.n, 0);
     const avg = await db.query<{ a: number | null }>(
-      "SELECT avg(price_per_sq_yd)::float8 AS a FROM plots WHERE status = 'approved'");
+      "SELECT avg(price_per_sq_yd)::float8 AS a FROM plots WHERE status = 'approved' AND availability = 'active'");
     res.json({
       total,
       avgPricePerSqYd: Math.round(avg.rows[0].a ?? 0),
@@ -174,7 +176,7 @@ export function plotsRouter(db: Db, cfg: Config) {
     const raw = z.string().regex(/^\d+(,\d+){0,3}$/, "Pick 1 to 4 plots to compare").parse(req.query.ids);
     const ids = [...new Set(raw.split(",").map(Number))];
     const marks = ids.map((_, i) => `$${i + 1}`).join(",");
-    const { rows } = await db.query(`SELECT ${COLS} FROM plots WHERE status = 'approved' AND id IN (${marks})`, ids);
+    const { rows } = await db.query(`SELECT ${COLS} FROM plots WHERE status = 'approved' AND availability = 'active' AND id IN (${marks})`, ids);
     const byId = new Map(rows.map((x: any) => [x.id, toPlot(x)]));
     res.json(redact(await enrich(ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []))), req.user));
   });
@@ -183,7 +185,7 @@ export function plotsRouter(db: Db, cfg: Config) {
     const id = parseId(req.params.id);
     const { rows } = await db.query(`SELECT ${COLS} FROM plots WHERE id = $1`, [id]);
     const p = rows[0];
-    const canSee = p && (p.status === "approved" || req.user?.role === "admin" || (req.user && p.owner_id === req.user.id));
+    const canSee = p && ((p.status === "approved" && p.availability !== "inactive") || req.user?.role === "admin" || (req.user && p.owner_id === req.user.id));
     if (!canSee) throw new HttpError(404, "Plot not found");
     const photos = await db.query("SELECT id FROM plot_photos WHERE plot_id = $1 ORDER BY position, id", [id]);
     const [plot] = redact(await enrich([toPlot(p)]), req.user);
@@ -191,7 +193,7 @@ export function plotsRouter(db: Db, cfg: Config) {
     // Who a buyer should contact: the dealer or owner who posted a live listing, when they have a verified phone number.
     // Admin-posted plots and unverified numbers fall back to the SaraProps team (contact is null).
     let contact: { name: string; accountType: string; phone: string } | null = null;
-    if (p.status === "approved" && p.owner_id != null) {
+    if (p.status === "approved" && p.availability === "active" && p.owner_id != null) {
       const u = (await db.query("SELECT name, phone, phone_verified, account_type, role FROM users WHERE id = $1", [p.owner_id])).rows[0];
       if (u && u.role !== "admin" && u.phone_verified && u.phone) contact = { name: u.name, accountType: u.account_type === "owner" ? "owner" : "dealer", phone: u.phone };
     }
@@ -202,7 +204,7 @@ export function plotsRouter(db: Db, cfg: Config) {
     if (p.lat == null || p.lng == null) return [];
     const { rows } = await db.query(
       `SELECT ${COLS}, (sqrt(power(lat - $2::float8, 2) + power((lng - $3::float8) * cos(radians($2::float8)), 2)) * 111.32)::float8 AS distance_km
-       FROM plots WHERE status = 'approved' AND id <> $1 AND lat IS NOT NULL AND lng IS NOT NULL
+       FROM plots WHERE status = 'approved' AND availability = 'active' AND id <> $1 AND lat IS NOT NULL AND lng IS NOT NULL
        ORDER BY distance_km ASC LIMIT ${limit}`, [p.id, p.lat, p.lng]);
     return redact(await enrich(rows.map((x: any) => ({ ...toPlot(x), distanceKm: Math.round(x.distance_km * 100) / 100 }))), user);
   }
@@ -212,7 +214,7 @@ export function plotsRouter(db: Db, cfg: Config) {
       `SELECT count(*)::int AS n, avg(price_per_sq_yd)::float8 AS avg,
          min(size_sq_yd::bigint * price_per_sq_yd)::float8 AS min_total, max(size_sq_yd::bigint * price_per_sq_yd)::float8 AS max_total,
          (count(*) FILTER (WHERE created_at > now() - interval '30 days'))::int AS new30
-       FROM plots WHERE status = 'approved' AND village = $1`, [village]);
+       FROM plots WHERE status = 'approved' AND availability = 'active' AND village = $1`, [village]);
     const x = rows[0];
     return { village, count: x.n, avgPricePerSqYd: Math.round(x.avg ?? 0), minTotal: x.min_total ?? 0, maxTotal: x.max_total ?? 0, newLast30Days: x.new30 };
   }
@@ -234,7 +236,7 @@ export function plotsRouter(db: Db, cfg: Config) {
   // Plot-code lookup: the plot plus location context, nearby plots and area price stats.
   r.get("/plot-code/:code", async (req, res) => {
     const code = z.string().trim().min(2).max(40).parse(req.params.code);
-    const { rows } = await db.query(`SELECT ${COLS} FROM plots WHERE status = 'approved' AND NOT hide_plot_code AND lower(plot_code) = lower($1) LIMIT 1`, [code]);
+    const { rows } = await db.query(`SELECT ${COLS} FROM plots WHERE status = 'approved' AND availability = 'active' AND NOT hide_plot_code AND lower(plot_code) = lower($1) LIMIT 1`, [code]);
     if (!rows[0]) throw new HttpError(404, "No plot found with that code");
     res.json({ plot: (await enrich([toPlot(rows[0])]))[0], village: await villageStats(rows[0].village), nearby: await nearby(rows[0], req.user) });
   });
@@ -286,6 +288,16 @@ export function plotsRouter(db: Db, cfg: Config) {
       await recordPrice(db, id, d.pricePerSqYd, d.sizeSqYd);
       if (rows[0].status === "approved") await queuePriceDropAlerts(db, id);
     }
+    res.json(toPlot(rows[0]));
+  });
+
+  // The seller (or an admin) takes a listing off the market, brings it back, or marks it sold.
+  r.patch("/plots/:id/availability", requireAuth, async (req, res) => {
+    const id = parseId(req.params.id);
+    const { availability } = z.object({ availability: z.enum(["active", "inactive", "sold"]) }).parse(req.body);
+    await ownedPlot(req, id);
+    const { rows } = await db.query(
+      `UPDATE plots SET availability = $2, sold_at = CASE WHEN $2 = 'sold' THEN now() ELSE NULL END WHERE id = $1 RETURNING ${COLS}`, [id, availability]);
     res.json(toPlot(rows[0]));
   });
 

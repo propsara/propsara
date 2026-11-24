@@ -25,7 +25,7 @@ export async function fairPrices(db: Db, plots: { id: number; village: string; t
   const marks = villages.map((_, i) => `$${i + 1}`).join(",");
   const { rows } = await db.query<{ village: string; type: string | null; n: number; median: number }>(
     `SELECT village, type, count(*)::int AS n, percentile_cont(0.5) WITHIN GROUP (ORDER BY price_per_sq_yd)::float8 AS median
-     FROM plots WHERE status = 'approved' AND village IN (${marks}) GROUP BY GROUPING SETS ((village, type), (village))`, villages);
+     FROM plots WHERE status = 'approved' AND availability = 'active' AND village IN (${marks}) GROUP BY GROUPING SETS ((village, type), (village))`, villages);
   const group = new Map(rows.map((r) => [`${r.village}|${r.type ?? ""}`, r]));
   for (const p of plots) {
     const byType = group.get(`${p.village}|${p.type}`);

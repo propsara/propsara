@@ -127,7 +127,8 @@ export default function PlotDetail() {
   // Rough monthly instalment: 80% loan, 20 years, 9% a year. A guide only; the Tools page lets people change every number.
   const emi = (() => { const r = 0.09 / 12, n = 240, loan = p.totalPrice * 0.8; return Math.round((loan * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1)); })();
   const shareText = `${p.title} in ${p.village}: ${inr(p.totalPrice)} (₹${p.pricePerSqYd.toLocaleString("en-IN")}/sq.yd, ${p.sizeSqYd} sq.yd, ${p.facing} facing) on SaraProps`;
-  const live = p.status === "approved";
+  const live = p.status === "approved" && p.availability === "active";
+  const sold = p.availability === "sold";
 
   return (
     <div className="detail">
@@ -143,7 +144,8 @@ export default function PlotDetail() {
       </div></nav>
 
       <div className="wrap">
-        {!live && <div className="alert" style={{ margin: "12px 0" }}>This listing is <b>{p.status}</b> and only visible to you.</div>}
+        {sold && <div className="alert" role="status" style={{ margin: "12px 0" }}><b>This plot has been sold.</b> It is no longer available. <Link to="/search">See similar plots</Link></div>}
+        {!live && !sold && <div className="alert" style={{ margin: "12px 0" }}>This listing is <b>{p.availability === "inactive" ? "inactive" : p.status}</b> and only visible to you.</div>}
         <Gallery plot={p} />
 
         <div className="dgrid">
@@ -151,7 +153,7 @@ export default function PlotDetail() {
             <div className="dcard" id="overview">
               <div className="mapthumb-row">
                 <div>
-                  <div className="forsale"><i aria-hidden="true" /> {live ? "For sale" : p.status}</div>
+                  <div className="forsale"><i aria-hidden="true" /> {live ? "For sale" : sold ? "Sold" : p.availability === "inactive" ? "Inactive" : p.status}</div>
                   <div className="priceline"><span className="bigprice">{inr(p.totalPrice)}</span><DropTag p={p} />
                     <Link className="est" to={`/tools?tab=emi&${costQs}`}>Est. ₹{emi.toLocaleString("en-IN")}/mo</Link></div>
                   <div className="facts"><b>{p.sizeSqYd}</b> sq.yd <i>•</i> <b>{p.facing}</b> facing <i>•</i> {p.type}</div>
@@ -228,7 +230,7 @@ export default function PlotDetail() {
           </div>
 
           <aside className="dside">
-            <div className="dcard">
+            {!sold && <div className="dcard">
               {(() => {
                 const c = p.contact;
                 const name = c ? c.name : SITE.seller;
@@ -248,7 +250,7 @@ export default function PlotDetail() {
                   <a className="btn alt lg" style={{ width: "100%", marginTop: 10 }} href={`tel:${phone}`}><Icon name="phone" size={18} /> Call {c ? fmtPhone(c.phone) : "now"}</a>
                 </>);
               })()}
-            </div>
+            </div>}
             {live && (
               <div className="dcard">
                 <h3>Send an enquiry</h3>

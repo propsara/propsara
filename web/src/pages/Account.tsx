@@ -4,7 +4,7 @@ import { api, errorText, useGet } from "../api";
 import { useAuth } from "../auth";
 import AccountTypePicker from "../components/AccountType";
 import { ACCOUNT_LABEL, fmtPhone, type AccountType, type Plot, type User } from "../types";
-import { EnquiriesPanel, ListingsPanel, type Enq } from "./MyListings";
+import { EnquiriesPanel, ListingsPanel, stateOf, type Enq } from "./MyListings";
 
 type Note = { ok: boolean; text: string } | null;
 
@@ -20,12 +20,12 @@ function AccountTypeSection() {
     setBusy(false);
   }
   return (
-    <div className="panel">
-      <h2>Account type</h2>
+    <div className="srow">
+      <div className="srow-label"><h2>Account type</h2><p className="muted tiny">Everyone starts as a dealer. Switch to owner if you are selling your own plot.</p></div>
+      <div className="srow-body">
       <AccountTypePicker value={user!.accountType} onChange={(v) => void change(v)} disabled={busy} />
-      <p className="muted tiny" style={{ margin: "8px 0 0" }}>Everyone starts as a dealer. Switch to owner if you are selling your own plot.</p>
       {note && <div className={"alert" + (note.ok ? " ok" : "")} role="status" style={{ marginTop: 10 }}>{note.text}</div>}
-    </div>
+    </div></div>
   );
 }
 
@@ -52,8 +52,9 @@ function EmailSection({ initial }: { initial?: string }) {
     setBusy(false);
   }
   return (
-    <div className="panel">
-      <h2>Email <span className="muted" style={{ fontWeight: 400, fontSize: ".85em" }}>(optional)</span></h2>
+    <div className="srow">
+      <div className="srow-label"><h2>Email</h2><p className="muted tiny">Optional. Used for updates by email. Signing in and posting only need your mobile number.</p></div>
+      <div className="srow-body">
       {user!.email && !adding ? (<>
         <p>{user!.email} {user!.emailVerified ? <span className="pill approved">✔ Verified</span> : <span className="pill pending">Not verified</span>}</p>
         {!user!.emailVerified && <p className="muted">Verify it to turn on anything that needs email. Open the link we emailed you. Check spam too.</p>}
@@ -69,7 +70,7 @@ function EmailSection({ initial }: { initial?: string }) {
             {adding && <button type="button" className="btn alt sm" onClick={() => setAdding(false)}>Cancel</button>}</p>
         </form>) : null}
       {note && <div className={"alert" + (note.ok ? " ok" : "")} role="status" style={{ marginTop: 10 }}>{note.text}</div>}
-    </div>
+    </div></div>
   );
 }
 
@@ -107,8 +108,9 @@ function PhoneSection() {
   }
 
   return (
-    <div className="panel">
-      <h2>Mobile number</h2>
+    <div className="srow">
+      <div className="srow-label"><h2>Mobile number</h2><p className="muted tiny">Your sign-in, and how buyers reach you. To change it, contact us.</p></div>
+      <div className="srow-body">
       {editing ? (
         <form className="stack" onSubmit={save} style={{ maxWidth: 360 }}>
           <div><label htmlFor="ac-phone">Mobile number</label><input id="ac-phone" name="phone" type="tel" required inputMode="tel" defaultValue={user!.phone ? fmtPhone(user!.phone) : ""} placeholder="98765 43210" /></div>
@@ -129,7 +131,7 @@ function PhoneSection() {
           </div>)}
       </>)}
       {note && <div className={"alert" + (note.ok ? " ok" : "")} role="status" style={{ marginTop: 10 }}>{note.text}</div>}
-    </div>
+    </div></div>
   );
 }
 
@@ -137,10 +139,10 @@ type Tab = "listings" | "enquiries" | "profile";
 
 function ProfilePanel() {
   return (
-    <div style={{ display: "grid", gap: 16, textAlign: "left", maxWidth: 640 }}>
+    <div className="panel settings">
       <PhoneSection />
-      <AccountTypeSection />
       <EmailSection />
+      <AccountTypeSection />
     </div>
   );
 }
@@ -156,32 +158,49 @@ export default function Account() {
   const asked = sp.get("tab");
   const tab: Tab = asked === "listings" || asked === "enquiries" || asked === "profile" ? asked : state.welcome || needsPhone ? "profile" : "listings";
   const go = (t: Tab) => setSp(t === "listings" ? {} : { tab: t }, { replace: true, state });
-  const live = plots.data?.filter((p) => p.status === "approved").length ?? 0;
-  const review = plots.data?.filter((p) => p.status === "pending").length ?? 0;
-  const tabs: [Tab, string][] = [["listings", `Listings${plots.data ? ` (${plots.data.length})` : ""}`], ["enquiries", `Enquiries${enq.data ? ` (${enq.data.length})` : ""}`], ["profile", "Profile"]];
+  const countOf = (k: string) => plots.data?.filter((p) => stateOf(p).key === k).length ?? 0;
+  const live = countOf("live"), review = countOf("review"), inactive = countOf("inactive"), sold = countOf("sold");
+  const week = Date.now() - 7 * 864e5;
+  const recent = enq.data?.filter((e) => new Date(e.createdAt).getTime() > week).length ?? 0;
+  const tabs: [Tab, string, number | undefined][] = [["listings", "Listings", plots.data?.length], ["enquiries", "Enquiries", enq.data?.length], ["profile", "Profile", undefined]];
   return (
-    <section><div className="wrap">
-      <div className="meta" style={{ alignItems: "flex-start", gap: 12, flexWrap: "wrap" }}>
-        <div>
-          <h1 style={{ marginBottom: 4 }}>{state.welcome ? "Welcome to SaraProps" : "My account"}</h1>
-          <p className="muted" style={{ margin: 0 }}>{user.name} · {ACCOUNT_LABEL[user.accountType]}{" "}
-            {user.phoneVerified ? <span className="pill approved">✔ Phone verified</span> : <span className="pill pending">Phone not verified</span>}</p>
+    <section className="acct"><div className="wrap">
+      {state.welcome && <div className="alert ok" role="status" style={{ marginBottom: 16 }}>
+        {state.emailSent ? `Your account is ready. We emailed a link to ${user.email}. Now verify your mobile number on WhatsApp.` : "Your account is ready. Verify your mobile number on WhatsApp to start posting."}</div>}
+      <header className="panel acct-head">
+        <span className="avatar" aria-hidden="true">{(user.name.trim()[0] ?? "?").toUpperCase()}</span>
+        <div className="acct-id">
+          <h1>{user.name}</h1>
+          <div className="acct-badges">
+            <span className="pill">{ACCOUNT_LABEL[user.accountType]}</span>
+            {user.phone ? (user.phoneVerified ? <span className="pill approved">✔ Mobile verified</span> : <button className="pill pending linkpill" onClick={() => go("profile")}>Verify mobile</button>) : <button className="pill pending linkpill" onClick={() => go("profile")}>Add mobile</button>}
+            {user.email && (user.emailVerified ? <span className="pill approved">✔ Email verified</span> : <span className="pill pending">Email not verified</span>)}
+          </div>
         </div>
-        {!needsPhone && <Link className="btn" to="/post">Post property</Link>}
+        {needsPhone ? <button className="btn" onClick={() => go("profile")}>Verify mobile to post</button> : <Link className="btn" to="/post">+ Post property</Link>}
+      </header>
+      <div className="acct-cols">
+        <div className="acct-content">
+        <div className="tabbar" role="tablist" aria-label="My account">
+          {tabs.map(([t, label, n]) => (
+            <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => go(t)}>
+              {label}{n !== undefined && <span className="count">{n}</span>}
+            </button>))}
+        </div>
+        {needsPhone && tab !== "profile" && <div className="alert" role="status" style={{ marginBottom: 16 }}>
+          Verify your mobile number to post listings. <button className="link" onClick={() => go("profile")}>Verify now</button></div>}
+        {tab === "listings" && <ListingsPanel plots={plots} enquiries={enq.data} />}
+        {tab === "enquiries" && <EnquiriesPanel enq={enq} />}
+        {tab === "profile" && <ProfilePanel />}
+        </div>
+        <aside className="kpis" aria-label="Summary">
+          <div className="kpi"><b>{live}</b><span>Live listings</span></div>
+          <div className="kpi"><b>{review}</b><span>In review</span></div>
+          <div className="kpi"><b>{inactive}</b><span>Inactive</span></div>
+          <div className="kpi"><b>{sold}</b><span>Sold</span></div>
+          <div className="kpi"><b>{enq.data?.length ?? 0}</b><span>Enquiries{recent ? ` · ${recent} this week` : ""}</span></div>
+        </aside>
       </div>
-      {state.welcome && <div className="alert ok" role="status" style={{ margin: "16px 0" }}>
-        {state.emailSent ? `Your account is ready. We emailed a link to ${user.email}. Now verify your mobile number on WhatsApp below.` : "Your account is ready. Verify your mobile number on WhatsApp below to start posting."}</div>}
-      {needsPhone && !state.welcome && tab !== "profile" && <div className="alert" role="status" style={{ margin: "16px 0" }}>
-        Verify your mobile number to post listings. <button className="link" onClick={() => go("profile")}>Verify now</button></div>}
-      <div className="stats" style={{ margin: "20px 0" }}>
-        <div><b>{live}</b>Live</div><div><b>{review}</b>In review</div><div><b>{enq.data?.length ?? 0}</b>Enquiries</div>
-      </div>
-      <div className="seg" role="tablist" aria-label="My account" style={{ marginBottom: 20 }}>
-        {tabs.map(([t, label]) => <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => go(t)}>{label}</button>)}
-      </div>
-      {tab === "listings" && <ListingsPanel plots={plots} />}
-      {tab === "enquiries" && <EnquiriesPanel enq={enq} />}
-      {tab === "profile" && <ProfilePanel />}
     </div></section>
   );
 }

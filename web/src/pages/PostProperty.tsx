@@ -8,8 +8,8 @@ import { APPROVALS, DOC_KEYS, DOC_LABELS, FACINGS, type ApcrdaResult, type DocKe
 
 const num = (s: FormDataEntryValue | null) => (s === null || s === "" ? null : Number(s));
 
-function PlotForm({ initial, onSave, label, withPhotos, photoSlot, prefillCode, note }: {
-  initial?: Plot; onSave: (d: PlotInput, files: File[]) => Promise<void>; label: string; withPhotos?: boolean; photoSlot?: ReactNode; prefillCode?: string; note?: string;
+function PlotForm({ initial, onSave, onCancel, label, withPhotos, photoSlot, prefillCode, note }: {
+  initial?: Plot; onSave: (d: PlotInput, files: File[]) => Promise<void>; onCancel?: () => void; label: string; withPhotos?: boolean; photoSlot?: ReactNode; prefillCode?: string; note?: string;
 }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -204,6 +204,7 @@ function PlotForm({ initial, onSave, label, withPhotos, photoSlot, prefillCode, 
           {note && <p className="muted tiny" style={{ margin: "0 0 12px" }}>{note}</p>}
           {err && <div className="alert" role="alert">{err}</div>}
           <button className="btn lg" style={{ width: "100%" }} disabled={busy}>{busy ? "Saving…" : label}</button>
+          {onCancel && <button type="button" className="btn alt lg" style={{ width: "100%", marginTop: 10 }} disabled={busy} onClick={onCancel}>Cancel</button>}
         </div>
       </aside>
     </form>
@@ -228,9 +229,10 @@ export function PostProperty() {
   }
   return (
     <section><div className="wrap">
+      <Link className="back-link" to="/account">← Back to my account</Link>
       <div className="post-head"><h1>Post property</h1>
         <p className="muted">Add your plot code to fill in the details automatically, or post without one. New listings are reviewed before they appear publicly.</p></div>
-      <PlotForm label="Submit for review" note="Our team reviews every listing, usually before it goes live." withPhotos prefillCode={sp.get("code") ?? undefined} onSave={async (d, files) => {
+      <PlotForm onCancel={() => navigate("/account")} label="Submit for review" note="Our team reviews every listing, usually before it goes live." withPhotos prefillCode={sp.get("code") ?? undefined} onSave={async (d, files) => {
         const created = await api<Plot>("POST", "/plots", d);
         const failures = files.length ? await uploadAll(created.id, files) : [];
         if (failures.length) {
@@ -248,11 +250,12 @@ export function EditProperty() {
   const { data, error, reload } = useGet<Plot>(`/plots/${id}`);
   return (
     <section><div className="wrap">
+      <Link className="back-link" to="/account">← Back to my account</Link>
       <div className="post-head"><h1>Edit listing</h1>
         <p className="muted">Saving changes sends the listing back for review.</p></div>
       {notice && <div className="alert" role="status" style={{ maxWidth: 1180, margin: "0 auto 16px" }}>{notice}</div>}
       {data ? (
-        <PlotForm initial={data} label="Save changes" note="Saving sends this listing back to our team for review."
+        <PlotForm initial={data} onCancel={() => navigate("/account")} label="Save changes" note="Saving sends this listing back to our team for review."
           photoSlot={<PhotoManager plotId={data.id} ids={data.photoIds ?? []} onChange={reload} />}
           onSave={async (d) => { await api("PUT", `/plots/${id}`, d); navigate("/account"); }} />
       ) : <Loading error={error} />}

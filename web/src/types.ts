@@ -2,6 +2,7 @@ export type DocKey = "ec" | "saleDeed" | "passbook" | "layoutApproval" | "taxRec
 export interface FairPrice { basis: string; medianPerSqYd: number; diffPct: number; label: "below" | "near" | "above"; comps: number }
 export interface PriceDrop { fromPerSqYd: number; toPerSqYd: number; pct: number; changedAt: string }
 export type Status = "pending" | "approved" | "rejected";
+export type Availability = "active" | "inactive" | "sold";
 
 /** Shown to admins only. */
 export interface Poster { accountType: AccountType; id: number; name: string; email: string; phone: string; emailVerified: boolean; phoneVerified: boolean; role: string; joinedAt: string; listings: number; liveListings: number }
@@ -29,6 +30,8 @@ export interface Plot {
   lng: number | null;
   description: string;
   status: Status;
+  availability: Availability;
+  soldAt: string | null;
   badge: string;
   createdAt: string;
   approvedAt: string | null;

@@ -48,9 +48,10 @@ export function leadsRouter(db: Db, cfg: Config, mailer: Mailer) {
     let seller: { email: string | null; verified: boolean } | null = null;
     if (d.plotId) {
       const row = (await db.query(
-        `SELECT p.title, p.village, p.plot_code, u.role, u.email, u.email_verified
+        `SELECT p.title, p.village, p.plot_code, p.availability, u.role, u.email, u.email_verified
          FROM plots p LEFT JOIN users u ON u.id = p.owner_id WHERE p.id = $1 AND p.status = 'approved'`, [d.plotId])).rows[0];
       if (!row) throw new HttpError(404, "Plot not found");
+      if (row.availability !== 'active') throw new HttpError(409, "This plot is no longer available");
       plotLabel = `${row.plot_code ? row.plot_code + " · " : ""}${row.title}, ${row.village}`;
       if (row.role && row.role !== "admin") seller = { email: row.email, verified: !!row.email_verified };
     }

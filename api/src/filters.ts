@@ -18,7 +18,7 @@ export type Filters = z.infer<typeof filterQuery> & { minLat?: number; maxLat?: 
 
 /** Builds the WHERE conditions for approved plots matching the filters. */
 export function buildWhere(q: Filters) {
-  const conds = ["status = 'approved'"];
+  const conds = ["status = 'approved' AND availability = 'active'"];
   const params: unknown[] = [];
   // Each "?" in sql is replaced by the same positional parameter.
   const add = (sql: string, v: unknown) => { params.push(v); conds.push(sql.replaceAll("?", `$${params.length}`)); };
