@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, errorText, photoUrl, useGet } from "../api";
+import { api, apiUrl, errorText, photoUrl, useApcrdaEnabled, useGet } from "../api";
 import ApcrdaFacts from "../components/ApcrdaFacts";
 import Snapshot from "../components/Snapshot";
 import { useAuth } from "../auth";
@@ -13,15 +13,30 @@ import { SITE, apcrdaViewerLink, waLink } from "../config";
 import { DOC_KEYS, DOC_LABELS, inr, type ApcrdaResult, type DocKey, type Plot } from "../types";
 
 function Gallery({ plot }: { plot: Plot }) {
-  const ids = plot.photoIds ?? [];
+  const photos = plot.photoIds ?? [];
+  const apcrdaOn = useApcrdaEnabled();
+  const [planFailed, setPlanFailed] = useState(false);
   const [i, setI] = useState(0);
+  // First slide: APCRDA's medium plan view (when the plot has a code APCRDA knows), then the seller's photos.
+  const plan = apcrdaOn && !planFailed && /^[0-9A-Za-z-]{6,30}$/.test(plot.plotCode)
+    ? apiUrl(`/api/apcrda/${encodeURIComponent(plot.plotCode)}/snapshot?zoom=medium`) : null;
+  const slides = [...(plan ? [{ src: plan, isPlan: true }] : []), ...photos.map((id) => ({ src: photoUrl(id), isPlan: false }))];
+  const cur = slides[Math.min(i, slides.length - 1)];
   return (
     <div className="gallery" style={{ marginBottom: 16 }}>
-      <div className="main">{ids.length ? <img src={photoUrl(ids[Math.min(i, ids.length - 1)])} alt={plot.title} /> : <PlotArt id={plot.id} />}</div>
-      {ids.length > 1 && (
-        <div className="thumbs">{ids.map((id, n) => (
-          <button key={id} type="button" className={n === i ? "on" : ""} aria-label={`Photo ${n + 1}`} onClick={() => setI(n)}><img src={photoUrl(id)} alt="" /></button>))}
+      <div className="main">
+        {cur ? (<>
+          <img src={cur.src} alt={cur.isPlan ? `APCRDA plan view around plot ${plot.plotCode}` : plot.title} onError={() => { if (cur.isPlan) { setPlanFailed(true); setI(0); } }} />
+          {cur.isPlan && <span className="ring" aria-hidden="true" />}
+        </>) : <PlotArt id={plot.id} />}
+      </div>
+      {slides.length > 1 && (
+        <div className="thumbs">{slides.map((sl, n) => (
+          <button key={sl.src} type="button" className={n === i ? "on" : ""} aria-label={sl.isPlan ? "APCRDA plan view" : `Photo ${n}`} onClick={() => setI(n)}>
+            <img src={sl.src} alt="" />{sl.isPlan && <span className="ring" aria-hidden="true" />}
+          </button>))}
         </div>)}
+      {cur?.isPlan && <p className="muted" style={{ marginTop: 6 }}>Plan view from APCRDA GIS, about 1.5 km across. The ring marks the plot. Open the full APCRDA record below to switch between close, medium and wide.</p>}
     </div>
   );
 }

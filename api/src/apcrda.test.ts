@@ -111,7 +111,8 @@ test("looks up a plot by code, never requests personal fields, and caches", asyn
   assert.deepEqual(p.snapshots.map((s: any) => s.zoom), ["near", "medium", "far"]);
   assert.equal(p.snapshots[1].path, "/api/apcrda/13-535-2974-11-C18/snapshot?zoom=medium");
   assert.ok(p.snapshots[0].groundWidthM < p.snapshots[1].groundWidthM && p.snapshots[1].groundWidthM < p.snapshots[2].groundWidthM);
-  assert.ok(p.snapshots[2].groundWidthM > 2500 && p.snapshots[2].groundWidthM < 3200, `far width ${p.snapshots[2].groundWidthM}`);
+  assert.ok(p.snapshots[1].groundWidthM > 1300 && p.snapshots[1].groundWidthM < 1600, `medium width ${p.snapshots[1].groundWidthM}`);
+  assert.ok(p.snapshots[2].groundWidthM > 5500 && p.snapshots[2].groundWidthM < 6200, `far width ${p.snapshots[2].groundWidthM}`);
   assert.equal(p.snapshots[0].polygonPx.length, 5);
 
   const before = upstreamHits;
@@ -172,7 +173,7 @@ test("snapshot frame and distance maths", () => {
   assert.ok(Math.abs(w / h - 4 / 3) < 1e-9, "frame keeps the 4:3 picture shape");
   for (const [x, y] of f.polygonPx) assert.ok(x > 0 && x < 800 && y > 0 && y < 600, "plot outline lies inside the picture");
   const far = snapshotFrame([[16.5033, 80.4545], [16.5033, 80.4547], [16.5036, 80.4547], [16.5036, 80.4545], [16.5033, 80.4545]], "far")!;
-  assert.ok(far.groundWidthM > 2800 && far.groundWidthM < 3100);
+  assert.ok(far.groundWidthM > 5500 && far.groundWidthM < 6200);
   // Inside a polygon is 0; a point ~111 m north of a square's top edge is ~111 m away.
   const sq = [[[0, 0], [0.001, 0], [0.001, 0.001], [0, 0.001], [0, 0]]];
   assert.equal(distanceToPolygonM(0.0005, 0.0005, sq), 0);

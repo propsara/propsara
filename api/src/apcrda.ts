@@ -18,7 +18,9 @@ const OUT_FIELDS = [
 
 /** Other layers of the same service, used for context (none of them hold personal data). */
 const LAYER_ALLOCATED = 0, LAYER_ROADS = 2, LAYER_BURIAL = 3, LAYER_WATER = 4;
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4;
+/** Bump when the wider picture frames change, so older cached pictures are not reused. */
+const WIDE_FRAME_VERSION = 2;
 const CACHE_HOURS = 24;
 const SNAPSHOT_DAYS = 7;
 const TIMEOUT_MS = 8000;
@@ -86,7 +88,7 @@ export const ZOOMS = ["near", "medium", "far"] as const;
 export type Zoom = (typeof ZOOMS)[number];
 const ZOOM_LABEL: Record<Zoom, string> = { near: "Close", medium: "Medium", far: "Wide" };
 /** Half-width of the picture in metres for the wider views (the close view fits the plot). */
-const ZOOM_HALF_WIDTH_M: Record<Exclude<Zoom, "near">, number> = { medium: 400, far: 1500 };
+const ZOOM_HALF_WIDTH_M: Record<Exclude<Zoom, "near">, number> = { medium: 750, far: 3000 };
 
 /** Picture frame (Web Mercator) around a plot, plus the plot outline in picture pixels. */
 export function snapshotFrame(boundary: [number, number][], zoom: Zoom = "near") {
@@ -343,7 +345,7 @@ export function apcrdaRouter(db: Db, cfg: Config) {
     enabled();
     const code = normalizeCode(String(req.params.code));
     const zoom = z.enum(ZOOMS).default("near").parse(req.query.zoom);
-    const key = zoom === "near" ? code : `${code}|${zoom}`; // close views keep the original cache key
+    const key = zoom === "near" ? code : `${code}|${zoom}|w${WIDE_FRAME_VERSION}`; // close views keep the original cache key
     const send = (png: Buffer | Uint8Array) => {
       res.set({ "content-type": "image/png", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" });
       res.send(Buffer.from(png));
