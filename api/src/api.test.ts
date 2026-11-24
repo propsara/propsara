@@ -17,7 +17,7 @@ let autoVerify = true;
 const cfg: Config = {
   port: 0, pgliteDir: "", jwtSecret: "test-secret", corsOrigin: "http://localhost", rateLimit: false, seedSamples: true, apcrdaLookup: false, apcrdaBase: "http://localhost:1", production: false, requirePhoneVerified: false, appUrl: "http://site.test",
   whatsappNumber: "919000000000", whatsappVerifyToken: "verify-me", whatsappAppSecret: "app-secret",
-  adminEmail: "admin@test.local", adminPassword: "admin-pass-123",
+  adminEmail: "admin@test.local", adminPassword: "admin-pass-123", leadsEmail: "sales@test.local",
 };
 let db: Db, server: Server, base: string;
 
@@ -30,9 +30,10 @@ before(async () => {
 });
 after(async () => { server.close(); await db.close(); });
 
+let phoneSeq = 800000000; // phone numbers must be unique, so every default sign-up gets its own
 async function call(method: string, path: string, body?: unknown, token?: string) {
   // Sign-up needs a phone number; most tests are not about that, so fill one in.
-  if (path === "/auth/register" && body && typeof body === "object" && !("phone" in body)) body = { ...body, phone: "98765 43210" };
+  if (path === "/auth/register" && body && typeof body === "object" && !("phone" in body)) body = { ...body, phone: `9${String(++phoneSeq).padStart(9, "0")}` };
   const res = await fetch(base + path, {
     method,
     headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
@@ -40,7 +41,7 @@ async function call(method: string, path: string, body?: unknown, token?: string
   });
   const text = await res.text();
   const out = { status: res.status, body: text ? JSON.parse(text) : null };
-  if (autoVerify && path === "/auth/register" && res.status === 201) await db.query("UPDATE users SET email_verified = true WHERE email = $1", [out.body.user.email]);
+  if (autoVerify && path === "/auth/register" && res.status === 201) await db.query("UPDATE users SET email_verified = true, phone_verified = true WHERE id = $1", [out.body.user.id]);
   return out;
 }
 
@@ -100,9 +101,18 @@ test("auth, post-property moderation flow and favorites", async () => {
 });
 
 test("enquiries and buyer requirements reach the admin", async () => {
+  outbox.length = 0;
   assert.equal((await call("POST", "/enquiries", { name: "A", phone: "123" })).status, 400);
+  assert.equal(outbox.length, 0, "an invalid enquiry sends nothing");
   assert.equal((await call("POST", "/enquiries", { plotId: 1, name: "Asha", phone: "+91 98765 43210", message: "Is it available?" })).status, 201);
   assert.equal((await call("POST", "/requirements", { name: "Ravi", phone: "9876543210", requirement: "200 sq.yd east facing", budgetMax: 5000000 })).status, 201);
+  // The sales team is emailed about each lead.
+  assert.deepEqual(outbox.map((m) => m.to), ["sales@test.local", "sales@test.local"]);
+  assert.match(outbox[0].subject, /^New plot enquiry: Asha \(/);
+  assert.match(outbox[0].text, /Phone: 919876543210|Phone: \+91 98765 43210/);
+  assert.match(outbox[0].text, /Message: Is it available\?/);
+  assert.match(outbox[1].subject, /^New buyer requirement: Ravi/);
+  assert.match(outbox[1].text, /Budget: ₹50,00,000/);
 
   const admin = (await call("POST", "/auth/login", { email: cfg.adminEmail, password: cfg.adminPassword })).body.token;
   assert.equal((await call("GET", "/admin/enquiries")).status, 401);
@@ -258,7 +268,7 @@ test("email verification: unverified accounts are limited, links are single-use 
     const jwt = reg.body.token;
     const token1 = tokenFrom(outbox[0]);
 
-    // Unverified: can browse and favourite, but not post or save searches.
+    // Unverified: can browse and favourite, but not post or save searches. Only a hash of the email token is ever stored.
     assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.emailVerified, false);
     assert.equal((await call("POST", "/plots", plot, jwt)).status, 403);
     assert.equal((await call("POST", "/saved-searches", { name: "Mine", phone: "9876543210", query: {} }, jwt)).status, 403);
@@ -291,7 +301,9 @@ test("email verification: unverified accounts are limited, links are single-use 
     assert.equal((await call("POST", "/auth/verify-email", { token: token3 })).status, 400);
     assert.equal((await db.query("SELECT 1 FROM email_tokens WHERE user_id = $1", [reg.body.user.id])).rows.length, 0, "used links are deleted");
 
-    // Now they can post. Only a hash of the token was ever stored.
+    // A verified email is not enough: the mobile number must be verified too.
+    assert.equal((await call("POST", "/plots", plot, jwt)).status, 403);
+    await db.query("UPDATE users SET phone_verified = true WHERE id = $1", [reg.body.user.id]);
     assert.equal((await call("POST", "/plots", plot, jwt)).status, 201);
     assert.equal((await call("POST", "/auth/resend-verification", undefined, jwt)).status, 400);
     assert.equal((await call("POST", "/auth/login", { email: "eli@test.local", password: "password123" })).body.user.emailVerified, true);
@@ -305,7 +317,7 @@ test("sign-up still works when email cannot be sent", async () => {
     const a = createApp(db, cfg, { mailer: failing }).listen(0);
     const r1 = await fetch(`http://localhost:${(a.address() as AddressInfo).port}/api/auth/register`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Fay", email: "fay@test.local", password: "password123", phone: "9876543210" }),
+      body: JSON.stringify({ name: "Fay", email: "fay@test.local", password: "password123", phone: "9876500001" }),
     });
     assert.equal(r1.status, 201);
     assert.equal((await r1.json()).emailSent, false);
@@ -314,7 +326,7 @@ test("sign-up still works when email cannot be sent", async () => {
     const b = createApp(db, { ...cfg, appUrl: undefined }, { mailer }).listen(0);
     const r2 = await fetch(`http://localhost:${(b.address() as AddressInfo).port}/api/auth/register`, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Gus", email: "gus@test.local", password: "password123", phone: "9876543210" }),
+      body: JSON.stringify({ name: "Gus", email: "gus@test.local", password: "password123", phone: "9876500002" }),
     });
     assert.equal(r2.status, 201);
     assert.equal((await r2.json()).emailSent, false, "no APP_URL means no links can be built");
@@ -325,9 +337,9 @@ test("sign-up still works when email cannot be sent", async () => {
 test("phone numbers: required at sign-up, cleaned up, editable, and verified by the team", async () => {
   assert.equal((await call("POST", "/auth/register", { name: "Hal", email: "hal@test.local", password: "password123", phone: "12" })).status, 400);
   assert.equal((await call("POST", "/auth/register", { name: "Hal", email: "hal@test.local", password: "password123", phone: "" })).status, 400);
-  const reg = await call("POST", "/auth/register", { name: "Hal", email: "hal@test.local", password: "password123", phone: "098765 43210" });
+  const reg = await call("POST", "/auth/register", { name: "Hal", email: "hal@test.local", password: "password123", phone: "098765 44444" });
   assert.equal(reg.status, 201);
-  assert.equal(reg.body.user.phone, "919876543210");
+  assert.equal(reg.body.user.phone, "919876544444");
   const jwt = reg.body.token, id = reg.body.user.id;
   const admin = (await call("POST", "/auth/login", { email: cfg.adminEmail, password: cfg.adminPassword })).body.token;
 
@@ -338,7 +350,7 @@ test("phone numbers: required at sign-up, cleaned up, editable, and verified by 
   assert.equal(me.phoneVerified, true);
 
   // The same number keeps its tick; a different number loses it.
-  assert.equal((await call("PATCH", "/auth/me", { phone: "+91 98765 43210" }, jwt)).body.phoneVerified, true);
+  assert.equal((await call("PATCH", "/auth/me", { phone: "+91 98765 44444" }, jwt)).body.phoneVerified, true);
   const changed = (await call("PATCH", "/auth/me", { phone: "9123456789" }, jwt)).body;
   assert.equal(changed.phone, "919123456789");
   assert.equal(changed.phoneVerified, false);
@@ -353,9 +365,10 @@ test("phone numbers: required at sign-up, cleaned up, editable, and verified by 
   assert.equal((await call("PATCH", `/admin/users/${id}/email-verified`, { verified: true }, admin)).status, 204);
 
   // Accounts from before phone numbers were collected must add one before posting.
-  await db.query("UPDATE users SET phone = '' WHERE id = $1", [id]);
+  await db.query("UPDATE users SET phone = '', phone_verified = true WHERE id = $1", [id]);
   assert.equal((await call("POST", "/plots", plot, jwt)).status, 400);
   await call("PATCH", "/auth/me", { phone: "9123456789" }, jwt);
+  await call("PATCH", `/admin/users/${id}/phone-verified`, { verified: true }, admin);
   assert.equal((await call("POST", "/plots", plot, jwt)).status, 201);
 });
 
@@ -388,6 +401,7 @@ async function webhook(messages: { from: string; text: string }[], opts: { signa
 test("WhatsApp verification: code request, signed webhook, sender must match, manual fallback", async () => {
   const reg = await call("POST", "/auth/register", { name: "Wes", email: "wes@test.local", password: "password123", phone: "98765 11111" });
   const jwt = reg.body.token, id = reg.body.user.id;
+  await db.query("UPDATE users SET phone_verified = false WHERE id = $1", [id]); // sign-up helper pre-verifies
   const admin = (await call("POST", "/auth/login", { email: cfg.adminEmail, password: cfg.adminPassword })).body.token;
   assert.equal((await call("POST", "/auth/phone/whatsapp-code", undefined)).status, 401);
 
@@ -454,6 +468,7 @@ test("WhatsApp verification is off until a business number is set, and can gate 
   const pb = `http://localhost:${(plain.address() as AddressInfo).port}/api`;
   const reg = await call("POST", "/auth/register", { name: "Ivy", email: "ivy@test.local", password: "password123", phone: "9876522222" });
   const jwt = reg.body.token;
+  await db.query("UPDATE users SET phone_verified = false WHERE id = $1", [reg.body.user.id]);
   assert.equal((await fetch(`${pb}/auth/phone/whatsapp-code`, { method: "POST", headers: { authorization: `Bearer ${jwt}` } })).status, 503);
   assert.equal((await fetch(`${pb}/whatsapp/webhook`, { method: "POST", body: "{}" })).status, 404, "webhook is off without an app secret");
   plain.close();
@@ -470,34 +485,55 @@ test("WhatsApp verification is off until a business number is set, and can gate 
   strict.close();
 });
 
-test("either a verified email or a WhatsApp-verified phone is enough to post", async () => {
+test("phone is the sign-in and must be verified; email is optional and never a substitute", async () => {
   autoVerify = false;
   try {
-    const reg = await call("POST", "/auth/register", { name: "Jo", email: "jo@test.local", password: "password123", phone: "9876533333" });
+    // Sign up with a phone only. No email is needed.
+    const reg = await call("POST", "/auth/register", { name: "Jo", password: "password123", phone: "98765 33333" });
+    assert.equal(reg.status, 201);
+    assert.equal(reg.body.user.email, "");
+    assert.equal(reg.body.emailSent, false);
     const jwt = reg.body.token, id = reg.body.user.id;
-    const admin = (await call("POST", "/auth/login", { email: cfg.adminEmail, password: cfg.adminPassword })).body.token;
-    assert.equal((await call("POST", "/plots", plot, jwt)).status, 403, "neither verified");
-    assert.match((await call("POST", "/plots", plot, jwt)).body.error, /WhatsApp number or your email/);
+    assert.equal((await call("POST", "/auth/register", { name: "Jo2", email: "", password: "password123", phone: "+91 98765 33333" })).status, 409, "one account per number");
 
-    // Verifying the phone on WhatsApp is enough, with the email still unverified.
+    // Sign in with the number in any format, or with an email once one is added.
+    assert.equal((await call("POST", "/auth/login", { login: "+91 98765-33333", password: "password123" })).status, 200);
+    assert.equal((await call("POST", "/auth/login", { login: "9876533333", password: "wrong" })).status, 401);
+    assert.equal((await call("POST", "/auth/login", { login: "9876500000", password: "password123" })).status, 401);
+
+    // Not verified: cannot post.
+    assert.equal((await call("POST", "/plots", plot, jwt)).status, 403, "phone not verified");
+    assert.match((await call("POST", "/plots", plot, jwt)).body.error, /mobile number on WhatsApp/);
+    assert.equal((await call("POST", "/auth/resend-verification", undefined, jwt)).status, 400, "no email to verify");
+
+    // Add an email. It is sent a link, can be used to sign in, but does not unlock posting.
+    outbox.length = 0;
+    const withEmail = await call("PATCH", "/auth/me", { email: "Jo@Test.local" }, jwt);
+    assert.equal(withEmail.body.email, "jo@test.local");
+    assert.equal(withEmail.body.emailVerified, false);
+    assert.equal(outbox.length, 1);
+    assert.equal((await call("POST", "/auth/verify-email", { token: tokenFrom(outbox[0]) })).body.user.emailVerified, true);
+    assert.equal((await call("POST", "/auth/login", { login: "jo@test.local", password: "password123" })).status, 200);
+    assert.equal((await call("POST", "/plots", plot, jwt)).status, 403, "a verified email is not enough");
+    assert.equal((await call("PATCH", "/auth/me", { email: "admin@x.local" }, jwt)).status, 200);
+    await call("PATCH", "/auth/me", { email: "jo@test.local" }, jwt);
+
+    // Verifying the phone on WhatsApp unlocks posting and saved searches.
     const code = (await call("POST", "/auth/phone/whatsapp-code", undefined, jwt)).body.code;
     assert.equal(await webhook([{ from: "919876533333", text: code }]), 200);
-    const me = (await call("GET", "/auth/me", undefined, jwt)).body;
-    assert.equal(me.phoneVerified, true);
-    assert.equal(me.emailVerified, false);
+    assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.phoneVerified, true);
     assert.equal((await call("POST", "/plots", plot, jwt)).status, 201);
     assert.equal((await call("POST", "/saved-searches", { name: "Mine", phone: "9876533333", query: {} }, jwt)).status, 201);
 
-    // The strict setting still insists on the phone, even for someone with a verified email.
-    await db.query("UPDATE users SET phone_verified = false, email_verified = true WHERE id = $1", [id]);
-    assert.equal((await call("POST", "/plots", plot, jwt)).status, 201, "a verified email is enough by itself");
-    const strict = createApp(db, { ...cfg, requirePhoneVerified: true }, { mailer }).listen(0);
-    const r = await fetch(`http://localhost:${(strict.address() as AddressInfo).port}/api/plots`, {
-      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${jwt}` }, body: JSON.stringify(plot),
-    });
-    assert.equal(r.status, 403);
-    strict.close();
-    assert.equal((await call("PATCH", `/admin/users/${id}/phone-verified`, { verified: true }, admin)).status, 204);
+    // Changing the email resets only the email tick. Removing it is allowed.
+    const changed = await call("PATCH", "/auth/me", { email: "jo2@test.local" }, jwt);
+    assert.equal(changed.body.emailVerified, false);
+    assert.equal(changed.body.phoneVerified, true);
+    assert.equal((await call("PATCH", "/auth/me", { email: "" }, jwt)).body.email, "");
+    // Another account's number or email cannot be taken.
+    const other = (await call("POST", "/auth/register", { name: "Kim", password: "password123" })).body.token;
+    assert.equal((await call("PATCH", "/auth/me", { phone: "98765 33333" }, other)).status, 409);
+    assert.equal(id > 0, true);
   } finally { autoVerify = true; }
 });
 

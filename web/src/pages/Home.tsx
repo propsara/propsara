@@ -16,7 +16,7 @@ export default function Home() {
   function search(e: FormEvent) {
     e.preventDefault();
     const sp = new URLSearchParams(Object.entries(q).filter(([, v]) => v));
-    navigate("/buy?" + sp.toString());
+    navigate("/search?" + sp.toString());
   }
 
   return (
@@ -50,7 +50,7 @@ export default function Home() {
       </div></div>
 
       <section><div className="wrap">
-        <div className="sec-head"><div><div className="kicker">Fresh on the market</div><h2>Latest LPS plots in Amaravati</h2></div><Link className="more" to="/buy">Browse all →</Link></div>
+        <div className="sec-head"><div><div className="kicker">Fresh on the market</div><h2>Latest LPS plots in Amaravati</h2></div><Link className="more" to="/search">Browse all →</Link></div>
         {latest.data ? <div className="grid">{latest.data.items.map((p) => <PlotCard key={p.id} plot={p} />)}</div> : <Loading error={latest.error} />}
       </div></section>
 
@@ -88,7 +88,7 @@ export default function Home() {
         <div className="sec-head"><div><div className="kicker">Buy smarter</div><h2>Tools that save you time</h2></div></div>
         <div className="cards3">
           <Link className="feat" to="/plot-code"><div className="ico">🔎</div><h3>Plot code lookup</h3><p className="muted">Enter a plot code to see its location, area price context and nearby plots.</p></Link>
-          <Link className="feat" to="/buy?view=map"><div className="ico">🗺️</div><h3>Map search</h3><p className="muted">Filter plots and search as you move around the map.</p></Link>
+          <Link className="feat" to="/search"><div className="ico">🗺️</div><h3>Search on the map</h3><p className="muted">Filter plots and the list follows as you move around the map.</p></Link>
           <Link className="feat" to="/contact?topic=plot"><div className="ico">📝</div><h3>Buyer requirement</h3><p className="muted">Can't find the right plot? Tell us what you need and we'll match it.</p></Link>
           <Link className="feat" to="/tools"><div className="ico">🧮</div><h3>Buyer tools</h3><p className="muted">Convert gajam, cents and acres, and estimate stamp duty and EMI.</p></Link>
           <Link className="feat" to="/post"><div className="ico">🏷️</div><h3>Sell your plot</h3><p className="muted">Post your property free. Listings go live after a quick review.</p></Link>

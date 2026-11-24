@@ -81,11 +81,11 @@ export default function Compare() {
       <div className="meta"><h1>Compare plots</h1>
         {data && data.length > 1 && <label className="checkrow" style={{ margin: 0 }}><input type="checkbox" checked={diffOnly} onChange={(e) => setDiffOnly(e.target.checked)} /> Show only the differences</label>}</div>
       {!idsParam ? (
-        <p className="muted">No plots picked yet. Tick <b>Compare</b> on up to 4 plots, then come back here. <Link to="/buy">Browse plots</Link></p>
+        <p className="muted">No plots picked yet. Tick <b>Compare</b> on up to 4 plots, then come back here. <Link to="/search">Browse plots</Link></p>
       ) : !data ? <Loading error={error} /> : data.length === 0 ? (
-        <p className="muted">Those plots are no longer listed. <Link to="/buy" onClick={clear}>Browse plots</Link></p>
+        <p className="muted">Those plots are no longer listed. <Link to="/search" onClick={clear}>Browse plots</Link></p>
       ) : (<>
-        {data.length === 1 && <div className="alert" style={{ marginBottom: 12 }}>Pick at least one more plot to compare. <Link to="/buy">Browse plots</Link></div>}
+        {data.length === 1 && <div className="alert" style={{ marginBottom: 12 }}>Pick at least one more plot to compare. <Link to="/search">Browse plots</Link></div>}
         <div className="cmp-scroll">
           <table className="cmp-table">
             <thead><tr><th />{data.map((p) => (

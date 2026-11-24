@@ -19,7 +19,7 @@ function AuthForm({ mode }: { mode: "login" | "register" }) {
     setBusy(true); setErr("");
     try {
       if (mode === "login") {
-        await login(g("email"), g("password"));
+        await login(g("login"), g("password"));
         navigate(from, { replace: true });
       } else {
         const { emailSent } = await register(g("name"), g("email"), g("password"), g("phone"));
@@ -43,12 +43,16 @@ function AuthForm({ mode }: { mode: "login" | "register" }) {
           <button type="button" role="tab" aria-selected={!isLogin} className={!isLogin ? "on" : ""} onClick={() => navigate("/register", { state: { from }, replace: true })}>Create account</button>
         </div>
         <h1>{isLogin ? "Sign in" : "Create account"}</h1>
-        <p className="muted">{isLogin ? "Enter your details to continue." : "It takes less than a minute."}</p>
+        <p className="muted">{isLogin ? "Use your mobile number and password." : "It takes less than a minute."}</p>
         <form className="stack" onSubmit={submit}>
           {!isLogin && <div><label htmlFor="a-name">Name</label><input id="a-name" name="name" required minLength={2} autoComplete="name" /></div>}
-          {!isLogin && <div><label htmlFor="a-phone">Mobile number (we verify it on WhatsApp)</label>
-            <input id="a-phone" name="phone" type="tel" required inputMode="tel" autoComplete="tel" placeholder="98765 43210" /></div>}
-          <div><label htmlFor="a-email">Email</label><input id="a-email" name="email" type="email" required autoComplete="email" /></div>
+          {isLogin
+            ? <div><label htmlFor="a-login">Mobile number</label>
+                <input id="a-login" name="login" required autoComplete="username" placeholder="98765 43210" /></div>
+            : <div><label htmlFor="a-phone">Mobile number (we verify it on WhatsApp)</label>
+                <input id="a-phone" name="phone" type="tel" required inputMode="tel" autoComplete="tel" placeholder="98765 43210" /></div>}
+          {!isLogin && <div><label htmlFor="a-email">Email (optional)</label>
+            <input id="a-email" name="email" type="email" autoComplete="email" placeholder="Only needed for email updates" /></div>}
           <div><label htmlFor="a-pass">Password{isLogin ? "" : " (min 8 characters)"}</label>
             <input id="a-pass" name="password" type="password" required minLength={isLogin ? 1 : 8} autoComplete={isLogin ? "current-password" : "new-password"} /></div>
           {err && <div className="alert" role="alert">{err}</div>}

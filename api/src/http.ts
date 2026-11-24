@@ -60,20 +60,12 @@ export const parseId = (v: string | string[] | undefined): number => {
 };
 
 /**
- * Blocks posting and saving searches until the person is verified. Either a confirmed email OR a phone
- * verified on WhatsApp is enough. With `alsoPhone` (REQUIRE_PHONE_VERIFIED) the phone is always needed.
- * Admins are exempt.
+ * Blocks posting and saving searches until the phone number is verified on WhatsApp. Email is optional and
+ * never a substitute. Admins are exempt. (The second argument is kept for callers; it no longer changes anything.)
  */
-export const requireVerified = (db: Db, alsoPhone = false) => async (req: Request, _res: Response, next: NextFunction) => {
-  const u = (await db.query("SELECT email_verified, phone_verified, role FROM users WHERE id = $1", [req.user!.id])).rows[0];
+export const requireVerified = (db: Db, _legacy = false) => async (req: Request, _res: Response, next: NextFunction) => {
+  const u = (await db.query("SELECT phone_verified, role FROM users WHERE id = $1", [req.user!.id])).rows[0];
   if (!u) return next(new HttpError(401, "Account no longer exists"));
-  if (u.role === "admin") return next();
-  if (alsoPhone) {
-    if (!u.phone_verified) return next(new HttpError(403, "Verify your phone number on WhatsApp first. You can do it from your account page."));
-    return next();
-  }
-  if (!u.email_verified && !u.phone_verified) {
-    return next(new HttpError(403, "Verify your WhatsApp number or your email address first. Either one is enough, and you can do it from your account page."));
-  }
-  next();
+  if (u.role === "admin" || u.phone_verified) return next();
+  next(new HttpError(403, "Verify your mobile number on WhatsApp first. You can do it from your account page."));
 };

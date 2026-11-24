@@ -7,6 +7,7 @@ import { HttpError, parseId, requireAdmin } from "./http.js";
 import { COLS, DOC_KEYS, cleanDocs, toPlot } from "./plots.js";
 import { queueAlerts, queuePriceDropAlerts } from "./alerts.js";
 import { refreshApcrda, warmApcrda } from "./apcrda.js";
+import { leadMail, type Mailer } from "./mail.js";
 
 const phone = z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/, "Enter a valid phone number");
 const enquiryInput = z.object({
@@ -23,7 +24,14 @@ const requirementInput = z.object({
   budgetMax: z.number().int().positive().nullable().default(null),
 });
 
-export function leadsRouter(db: Db, cfg: Config) {
+/** Emails the sales team about a new lead. Never fails the request: the lead is already saved. */
+async function notifyLead(cfg: Config, mailer: Mailer, kind: "enquiry" | "requirement", f: Parameters<typeof leadMail>[1]) {
+  if (!cfg.leadsEmail) return;
+  try { await mailer.send({ to: cfg.leadsEmail, ...leadMail(kind, f) }); }
+  catch (e) { console.error(`Could not email the ${kind} (${mailer.name}):`, e instanceof Error ? e.message : e); }
+}
+
+export function leadsRouter(db: Db, cfg: Config, mailer: Mailer) {
   const r = Router();
   const limiter = cfg.rateLimit
     ? rateLimit({ windowMs: 60 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false })
@@ -31,11 +39,14 @@ export function leadsRouter(db: Db, cfg: Config) {
 
   r.post("/enquiries", limiter, async (req, res) => {
     const d = enquiryInput.parse(req.body);
+    let plotLabel: string | undefined;
     if (d.plotId) {
-      const ok = (await db.query("SELECT 1 FROM plots WHERE id = $1 AND status = 'approved'", [d.plotId])).rows.length;
-      if (!ok) throw new HttpError(404, "Plot not found");
+      const row = (await db.query("SELECT title, village, plot_code FROM plots WHERE id = $1 AND status = 'approved'", [d.plotId])).rows[0];
+      if (!row) throw new HttpError(404, "Plot not found");
+      plotLabel = `${row.plot_code ? row.plot_code + " · " : ""}${row.title}, ${row.village}`;
     }
     await db.query("INSERT INTO enquiries (plot_id, name, phone, message) VALUES ($1,$2,$3,$4)", [d.plotId ?? null, d.name, d.phone, d.message]);
+    await notifyLead(cfg, mailer, "enquiry", { name: d.name, phone: d.phone, plot: plotLabel, text: d.message });
     res.status(201).json({ ok: true });
   });
 
@@ -44,6 +55,7 @@ export function leadsRouter(db: Db, cfg: Config) {
     await db.query(
       "INSERT INTO buyer_requirements (name, phone, email, requirement, budget_max) VALUES ($1,$2,$3,$4,$5)",
       [d.name, d.phone, d.email, d.requirement, d.budgetMax]);
+    await notifyLead(cfg, mailer, "requirement", { name: d.name, phone: d.phone, email: d.email, text: d.requirement, budget: d.budgetMax });
     res.status(201).json({ ok: true });
   });
 

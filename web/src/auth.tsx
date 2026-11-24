@@ -6,7 +6,7 @@ interface Ctx {
   user: User | null;
   ready: boolean;
   favs: Set<number>;
-  login(email: string, password: string): Promise<void>;
+  login(login: string, password: string): Promise<void>;
   register(name: string, email: string, password: string, phone: string): Promise<{ emailSent: boolean }>;
   refresh(): Promise<void>;
   setUser(u: User): void;
@@ -35,7 +35,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Ctx>(() => ({
     user, ready, favs,
-    login: async (email, password) => finish(await api("POST", "/auth/login", { email, password })),
+    login: async (login, password) => finish(await api("POST", "/auth/login", { login, password })),
     register: async (name, email, password, phone) => {
       const r = await api<{ token: string; user: User; emailSent: boolean }>("POST", "/auth/register", { name, email, password, phone });
       await finish(r);

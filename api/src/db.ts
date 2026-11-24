@@ -45,7 +45,13 @@ DO $$ BEGIN
     UPDATE users SET email_verified = true;
   END IF;
 END $$;
+ALTER TABLE users ALTER COLUMN email DROP NOT NULL;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
+-- Phone is the sign-in name, so it must be unique. If old data has duplicates the index is skipped and the app still checks.
+DO $$ BEGIN
+  CREATE UNIQUE INDEX IF NOT EXISTS users_phone_uq ON users (phone) WHERE phone <> '';
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified BOOLEAN NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS phone_verifications (
   user_id INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

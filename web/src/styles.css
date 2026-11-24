@@ -19,7 +19,9 @@ body{margin:0;min-height:100vh;display:flex;flex-direction:column;font:16px/1.55
 a{color:inherit;text-decoration:none}
 h1,h2,h3{letter-spacing:-.02em;line-height:1.15;margin:0 0 14px}
 h1{font-size:clamp(1.8rem,3.4vw,2.4rem);font-weight:800}h2{font-size:1.5rem;font-weight:800}h3{font-size:1.1rem;font-weight:700}
-.wrap{max-width:1200px;margin:0 auto;padding:0 20px}
+.wrap{max-width:1760px;margin:0 auto;padding:0 clamp(16px,2.5vw,40px)}
+/* Header and footer run edge to edge (logo at the far left, menu at the far right), like Redfin. */
+header.site .wrap,footer.site .wrap{max-width:none}
 :focus-visible{outline:3px solid color-mix(in srgb,var(--brand) 55%,transparent);outline-offset:2px}
 
 /* Header */
@@ -254,3 +256,138 @@ fieldset.docs legend{font-size:.76rem;font-weight:700;letter-spacing:.04em;text-
 .cmp-table td.best{background:color-mix(in srgb,#2fa56a 14%,transparent);font-weight:700}
 .cmp-thumb{aspect-ratio:4/3;border-radius:10px;overflow:hidden;margin-bottom:8px;background:var(--bg2)}
 .cmp-thumb img,.cmp-thumb svg{width:100%;height:100%;object-fit:cover;display:block}
+
+/* Full-screen map view: filters on top, listings on the left, map filling the rest. */
+body.fullmap footer.site{display:none}
+.mapapp{height:calc(100vh - 66px);height:calc(100dvh - 66px);display:flex;flex-direction:column;background:var(--bg)}
+.mapbar{padding:10px clamp(12px,1.5vw,24px);background:var(--surface);border-bottom:1px solid var(--line);display:grid;gap:8px}
+.filters.compact{grid-template-columns:repeat(3,minmax(120px,200px)) auto;gap:8px;justify-content:start}
+.pop{position:relative}
+.pop-panel{position:absolute;top:calc(100% + 8px);left:0;z-index:1200;width:min(320px,92vw);background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow-lg);padding:14px;display:grid;gap:10px}
+.pop-actions{display:flex;justify-content:space-between;gap:8px;margin-top:4px}
+@media(max-width:700px){.filters.compact{grid-template-columns:1fr 1fr}}
+.filters.compact label{font-size:.68rem;margin-bottom:2px}
+.filters.compact input,.filters.compact select{padding:7px 10px;font-size:.88rem}
+.filters.compact .btn{padding:8px 12px}
+.mapbar-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.mapbar-row .follow{display:flex;gap:6px;align-items:center;margin:0;text-transform:none;letter-spacing:0;font-size:.9rem}
+.mapbar-row .count{margin-left:auto;color:var(--muted);font-size:.9rem}
+.mapsplit{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(480px,52%)}
+.mapsplit .list{overflow:auto;display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;gap:12px;padding:14px;align-content:start}
+.mapsplit .list .card.row{min-width:0}
+.mapsplit .map{height:100%;border-radius:0;border:0;border-right:1px solid var(--line);box-shadow:none}
+@media(max-width:900px){
+  .mapapp{height:auto}
+  .mapsplit{grid-template-columns:1fr;display:flex;flex-direction:column}
+  .mapsplit .map{height:55vh}
+  .mapsplit .list{overflow:visible}
+}
+
+/* Property page (Redfin-style): sub-menu, photo mosaic, cards and a sticky contact column */
+.detail{background:var(--bg);padding-bottom:40px}
+.subnav{position:sticky;top:68px;z-index:900;background:var(--surface);border-bottom:1px solid var(--line)}
+.subnav-in{display:flex;align-items:center;gap:6px;padding:0 clamp(12px,2vw,32px);overflow-x:auto;white-space:nowrap}
+.subnav a{padding:16px 14px;font-weight:600;color:var(--muted);border-bottom:3px solid transparent}
+.subnav a.on,.subnav a:hover{color:var(--fg);border-bottom-color:var(--brand)}
+.subnav .spacer{flex:1}
+.tool{display:inline-flex;gap:6px;align-items:center;background:none;border:0;color:var(--muted);font:inherit;font-weight:600;padding:14px 12px;cursor:pointer;border-radius:10px}
+.tool:hover{color:var(--fg);background:var(--bg2)}
+.share-menu{left:auto;right:0;width:220px}
+.share-menu .btn{width:100%;justify-content:center}
+.mosaic-wrap{position:relative;margin:14px 0 22px}
+.mosaic{display:grid;gap:8px;height:clamp(260px,42vw,560px);border-radius:var(--r);overflow:hidden;grid-template-columns:2fr 1fr 1fr;grid-template-rows:1fr 1fr}
+.mosaic .tile{position:relative;padding:0;border:0;background:var(--bg2);cursor:pointer;overflow:hidden;min-height:0}
+.mosaic .tile img,.mosaic .tile svg{width:100%;height:100%;object-fit:cover;display:block;transition:transform .3s}
+.mosaic .tile:hover img{transform:scale(1.03)}
+.mosaic .tile.big{grid-row:span 2}
+.mosaic[data-n="1"]{grid-template-columns:1fr;grid-template-rows:1fr}
+.mosaic[data-n="2"]{grid-template-columns:2fr 1fr}.mosaic[data-n="2"] .tile:nth-child(2){grid-row:span 2}
+.mosaic[data-n="3"]{grid-template-columns:2fr 1fr}
+.mosaic[data-n="4"] .tile:nth-child(4){grid-column:span 2}
+.all-photos{position:absolute;right:14px;bottom:14px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 14px;font:inherit;font-weight:700;cursor:pointer;box-shadow:var(--shadow)}
+.mosaic-note{display:block;margin-top:6px;font-size:.82rem;color:var(--muted)}
+.lightbox{position:fixed;inset:0;z-index:3000;background:rgba(5,12,16,.92);display:flex;align-items:center;justify-content:center}
+.lightbox figure{margin:0;max-width:min(1200px,92vw);text-align:center;color:#fff}
+.lightbox img{max-width:100%;max-height:82vh;border-radius:10px}
+.lightbox figcaption{margin-top:10px;font-size:.9rem;opacity:.85}
+.lb-close,.lb-nav{position:absolute;background:rgba(255,255,255,.14);color:#fff;border:0;border-radius:50%;width:46px;height:46px;font-size:1.5rem;cursor:pointer}
+.lb-close{top:18px;right:18px}.lb-nav{top:50%;transform:translateY(-50%)}.lb-nav.prev{left:18px}.lb-nav.next{right:18px}
+.dgrid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:24px;align-items:start;max-width:1240px;margin:0 auto}
+.dmain{display:grid;gap:16px}
+.dside{position:sticky;top:130px;display:grid;gap:16px}
+.dcard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:22px;scroll-margin-top:130px}
+.dcard h2{font-size:1.35rem}
+.forsale{display:flex;gap:8px;align-items:center;font-weight:600;margin-bottom:6px}
+.forsale i{width:9px;height:9px;border-radius:50%;background:#1a9d5c}
+.bigprice{font-size:clamp(1.8rem,3.4vw,2.4rem);font-weight:800;letter-spacing:-.02em}
+.detail .priceline{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.est{background:color-mix(in srgb,var(--brand) 10%,transparent);padding:6px 12px;border-radius:8px;font-size:.92rem;font-weight:600}
+.facts{font-size:1.1rem;margin:10px 0 4px}.facts i{font-style:normal;margin:0 6px;opacity:.5}
+.tiny{font-size:.82rem;margin:6px 0 14px}
+@media(max-width:1000px){.dgrid{grid-template-columns:1fr}.dside{position:static}.mosaic{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr}.mosaic .tile.big{grid-column:span 2;grid-row:span 1}.mosaic .tile:nth-child(n+4){display:none}.subnav{top:60px}}
+
+/* Horizontal listing card: picture on the left, details on the right. */
+.card.row{flex-direction:row;align-items:stretch}
+.card.row:hover{transform:none}
+.card.row .thumb{flex:0 0 clamp(150px,38%,240px);height:auto;min-height:170px}
+.card.row .thumb .area{font-size:1.25rem;left:10px;bottom:8px}
+.card.row .body{flex:1;min-width:0;padding:14px 16px;display:flex;flex-direction:column;gap:4px}
+.card.row .body .actions{margin-top:auto;padding-top:8px}
+.card.row .fav{top:10px;right:10px}
+@media(max-width:560px){.card.row{flex-direction:column}.card.row .thumb{flex:none;height:160px}}
+
+.facts-line{font-size:.88rem;color:var(--muted)}.facts-line b{color:var(--fg)}.facts-line i{font-style:normal;margin:0 4px;opacity:.5}
+.card .listed{font-size:.8rem}
+
+.ico-i{flex:none;vertical-align:-.2em}
+.wafab{display:inline-flex;align-items:center;gap:8px}
+.fav .ico-i{vertical-align:middle}
+.fav{display:grid;place-items:center}
+
+/* Search list card: quiet, one border, little colour. Container queries adapt it to the space it is given. */
+.rwrap{container-type:inline-size;min-width:0}
+.rcard{display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;padding:12px;background:var(--surface);border:1px solid var(--line);border-radius:14px;transition:border-color .15s,box-shadow .15s}
+.rcard:hover{border-color:color-mix(in srgb,var(--brand) 35%,var(--line));box-shadow:var(--shadow)}
+.rthumb-box{position:relative;min-height:170px}
+.rthumb{position:absolute;inset:0;display:block;border-radius:10px;overflow:hidden;background:var(--bg2)}
+.rimg{position:absolute;inset:0}
+.rimg img.cover,.rimg svg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.rimg .ring{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border:3px solid #d4a937;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.9);background:rgba(29,75,156,.2)}
+.ptype{position:absolute;left:8px;bottom:8px;z-index:1;color:#fff;font-weight:600;font-size:.72rem;padding:3px 9px;border-radius:6px;background:rgba(10,25,35,.62)}
+.rthumb-box .fav{top:8px;right:8px;width:32px;height:32px;box-shadow:none}
+.rbody{min-width:0;display:flex;flex-direction:column;gap:4px}
+.rhead{display:flex;gap:12px;justify-content:space-between;align-items:flex-start}
+.rtitle{margin:0;font-size:1.05rem;line-height:1.3;font-weight:700}.rtitle a{color:var(--fg)}.rtitle a:hover{color:var(--brand)}
+.rprice{text-align:right;flex:none}
+.rprice b{display:block;font-size:1.25rem;font-weight:800;color:var(--fg);letter-spacing:-.02em;line-height:1.2}
+.rprice span{font-size:.8rem;color:var(--muted)}
+.rmeta{margin:0;font-size:.88rem;color:var(--muted)}.rmeta.faint{font-size:.8rem;opacity:.85}
+.rbadges{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.rbadges span{font-size:.74rem;font-weight:600;padding:2px 8px;border-radius:6px;background:var(--bg2);color:var(--muted)}
+.rfoot{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-top:auto;padding-top:8px}
+.rfoot .cmp{margin:0;font-size:.85rem}
+.rbtns{display:flex;gap:8px}
+.rbtns .btn{padding:8px 14px;font-size:.88rem;box-shadow:none}
+.rbtns .btn.alt{background:var(--surface);color:var(--fg);border:1px solid var(--line)}
+.rbtns .btn.alt:hover{border-color:var(--brand)}
+.rbtns .btn.wa{background:#1fa855;color:#fff}
+.rbtns .btn.icon{padding:8px 10px}
+@container (max-width:480px){
+  .rcard{grid-template-columns:1fr}
+  .rthumb-box{min-height:150px}
+  .rfoot{flex-direction:column;align-items:stretch}.rbtns .btn{flex:1}.rbtns .btn.icon{flex:none}
+}
+
+/* Equal cards: every card in the list has the same width and the same height, and a lone last card does not stretch. */
+.mapsplit{container-type:inline-size}
+@container (min-width:1700px){.mapsplit .list{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.rwrap,.rwrap .rcard{height:100%}
+.rcard{align-items:stretch}
+
+/* Compact fixed-height cards: picture and details share one height, and rows never stretch to fill the list. */
+.rthumb-box{min-height:0;height:160px}
+.rbody{min-height:160px}
+@container (max-width:480px){.rthumb-box{height:150px}.rbody{min-height:0}}
+
+.clickable{cursor:pointer}
+.clickable a,.clickable button,.clickable label{cursor:pointer}

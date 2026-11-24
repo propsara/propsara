@@ -30,7 +30,7 @@ interface Props {
   /** Fit the view to the markers whenever plots change. */
   fit?: boolean;
   onMove?: (b: Bounds) => void;
-  height?: number;
+  height?: number | string;
   /** Draws a plot boundary as [lat, lng] points and zooms to it. */
   polygon?: [number, number][];
 }
@@ -53,7 +53,10 @@ export default function MapView({ plots, fit = true, onMove, height = 380, polyg
       moveCb.current?.({ minLat: b.getSouth(), maxLat: b.getNorth(), minLng: b.getWest(), maxLng: b.getEast() });
     });
     map.current = m;
-    return () => { m.remove(); map.current = null; };
+    // Keep the map correct when its box changes size (full-screen layout, window resize).
+    const ro = new ResizeObserver(() => m.invalidateSize());
+    ro.observe(el.current!);
+    return () => { ro.disconnect(); m.remove(); map.current = null; };
   }, []);
 
   useEffect(() => {

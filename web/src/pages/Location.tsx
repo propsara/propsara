@@ -16,7 +16,7 @@ export default function Location() {
 
   return (
     <section><div className="wrap">
-      <div className="crumbs"><Link to="/">Home</Link> / <Link to="/buy">Plots</Link> / {village}</div>
+      <div className="crumbs"><Link to="/">Home</Link> / <Link to="/search">Plots</Link> / {village}</div>
       <h1>Plots in {village}</h1>
       {stats.data ? (
         <div className="stats" style={{ marginBottom: 20 }}>

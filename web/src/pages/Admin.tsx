@@ -97,7 +97,7 @@ export default function Admin() {
             <tbody>{users.data.map((u) => (
               <tr key={u.id}>
                 <td>{u.name}{u.role === "admin" && <span className="pill" style={{ marginLeft: 6 }}>admin</span>}</td>
-                <td><a href={`mailto:${u.email}`}>{u.email}</a><div>
+                <td>{u.email ? <a href={`mailto:${u.email}`}>{u.email}</a> : <span className="muted">no email</span>}<div>
                   <span className={"pill " + (u.emailVerified ? "approved" : "pending")}>{u.emailVerified ? "verified" : "not verified"}</span>
                   {u.role !== "admin" && <> <button className="link" onClick={() => setUserFlag(u.id, "email-verified", !u.emailVerified)}>{u.emailVerified ? "undo" : "mark verified"}</button></>}</div></td>
                 <td>{u.phone ? (<><a href={`tel:+${u.phone}`}>{fmtPhone(u.phone)}</a> · <a href={`https://wa.me/${u.phone}`} target="_blank" rel="noopener noreferrer">WhatsApp</a><div>

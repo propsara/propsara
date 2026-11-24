@@ -1,5 +1,6 @@
 import { useSearchParams } from "react-router-dom";
 import { LeadForm } from "../components/bits";
+import Icon from "../components/Icon";
 import { SITE, waLink } from "../config";
 
 export default function Contact() {
@@ -10,8 +11,9 @@ export default function Contact() {
     <section><div className="wrap"><div className="narrow">
       <h1>Contact us</h1>
       <p style={{ marginBottom: 20 }}>
-        <a className="btn alt" href={`tel:${SITE.phone}`}>Call {SITE.phone}</a>{" "}
-        <a className="btn wa" target="_blank" rel="noopener noreferrer" href={waLink("Hi SaraProps")}>Chat on WhatsApp</a>
+        <a className="btn alt" href={`tel:${SITE.phone}`}><Icon name="phone" size={16} /> Call {SITE.phone}</a>{" "}
+        <a className="btn alt" href={`mailto:${SITE.email}`}><Icon name="mail" size={16} /> Email {SITE.email}</a>{" "}
+        <a className="btn wa" target="_blank" rel="noopener noreferrer" href={waLink("Hi SaraProps")}><Icon name="whatsapp" size={16} /> Chat on WhatsApp</a>
       </p>
 
       <div className="seg" role="tablist" aria-label="Topic" style={{ marginBottom: 20 }}>

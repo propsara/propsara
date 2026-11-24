@@ -16,14 +16,35 @@ function EmailSection({ initial }: { initial?: string }) {
     catch (e) { setNote({ ok: false, text: errorText(e) }); }
     setBusy(false);
   }
+  const { setUser } = useAuth();
+  const [adding, setAdding] = useState(false);
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setBusy(true); setNote(null);
+    const email = String(new FormData(e.currentTarget).get("email") ?? "");
+    try {
+      setUser(await api<User>("PATCH", "/auth/me", { email }));
+      setAdding(false);
+      setNote({ ok: true, text: email ? `We sent a link to ${email}. Open it to verify.` : "Email removed." });
+    } catch (x) { setNote({ ok: false, text: errorText(x) }); }
+    setBusy(false);
+  }
   return (
     <div className="panel">
-      <h2>Email</h2>
-      <p>{user!.email} {user!.emailVerified ? <span className="pill approved">✔ Verified</span> : <span className="pill pending">Not verified</span>}</p>
-      {!user!.emailVerified && (<>
-        <p className="muted">{user!.phoneVerified ? "Optional, because your WhatsApp number is verified. You can still confirm this address by opening the link we emailed you." : "Open the link we emailed you to confirm this address, or verify your WhatsApp number below instead. Either one lets you post plots and save searches. Check your spam folder too."}</p>
-        <button className="btn alt sm" onClick={resend} disabled={busy}>{busy ? "Sending…" : "Send the link again"}</button>
-      </>)}
+      <h2>Email <span className="muted" style={{ fontWeight: 400, fontSize: ".85em" }}>(optional)</span></h2>
+      {user!.email && !adding ? (<>
+        <p>{user!.email} {user!.emailVerified ? <span className="pill approved">✔ Verified</span> : <span className="pill pending">Not verified</span>}</p>
+        {!user!.emailVerified && <p className="muted">Verify it to turn on anything that needs email. Open the link we emailed you. Check spam too.</p>}
+        <p style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {!user!.emailVerified && <button className="btn alt sm" onClick={resend} disabled={busy}>{busy ? "Sending…" : "Send the link again"}</button>}
+          <button className="btn alt sm" onClick={() => setAdding(true)}>Change</button>
+        </p>
+      </>) : adding || !user!.email ? (
+        <form className="stack" onSubmit={save}>
+          <p className="muted">Add an email for updates by email. You need to verify it before those are turned on. Signing in and posting only use your mobile number.</p>
+          <input name="email" type="email" defaultValue={user!.email} autoComplete="email" aria-label="Email" />
+          <p style={{ display: "flex", gap: 8 }}><button className="btn sm" disabled={busy}>{busy ? "Saving…" : "Save"}</button>
+            {adding && <button type="button" className="btn alt sm" onClick={() => setAdding(false)}>Cancel</button>}</p>
+        </form>) : null}
       {note && <div className={"alert" + (note.ok ? " ok" : "")} role="status" style={{ marginTop: 10 }}>{note.text}</div>}
     </div>
   );
@@ -93,16 +114,16 @@ export default function Account() {
   const { user } = useAuth();
   const state = (useLocation().state as { welcome?: boolean; emailSent?: boolean; from?: string } | null) ?? {};
   if (!user) return null;
-  const done = !!user.phone && (user.emailVerified || user.phoneVerified);
+  const done = !!user.phone && user.phoneVerified;
   return (
     <section><div className="wrap"><div className="narrow" style={{ maxWidth: 640 }}>
       <h1>{state.welcome ? "Welcome to SaraProps" : "Your account"}</h1>
       <p className="muted">{user.name}</p>
       {state.welcome && <div className="alert ok" role="status" style={{ marginBottom: 16 }}>
-        {state.emailSent ? `Your account is ready. We emailed a link to ${user.email}.` : "Your account is ready. We could not send the verification email just now, so use the button below to try again."}</div>}
+        {state.emailSent ? `Your account is ready. We emailed a link to ${user.email}. Now verify your mobile number on WhatsApp below.` : "Your account is ready. Verify your mobile number on WhatsApp below to start posting."}</div>}
       <div style={{ display: "grid", gap: 16, textAlign: "left" }}>
-        <EmailSection />
         <PhoneSection />
+        <EmailSection />
       </div>
       {done && <p style={{ marginTop: 16 }}><Link className="btn" to="/post">Post a property</Link></p>}
     </div></div></section>

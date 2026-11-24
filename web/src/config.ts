@@ -1,8 +1,11 @@
 // Set VITE_WHATSAPP (country code + number, no "+") and VITE_PHONE in web/.env.local
 export const SITE = {
   name: "SaraProps",
-  whatsapp: import.meta.env.VITE_WHATSAPP ?? "910000000000",
-  phone: import.meta.env.VITE_PHONE ?? "+910000000000",
+  /** Who people contact. Override with VITE_WHATSAPP, VITE_PHONE and VITE_EMAIL if this changes. */
+  seller: "Saravest Properties",
+  whatsapp: import.meta.env.VITE_WHATSAPP ?? "918247079331",
+  phone: import.meta.env.VITE_PHONE ?? "+918247079331",
+  email: import.meta.env.VITE_EMAIL ?? "sales@saravest.in",
 };
 export const waLink = (text: string) => `https://wa.me/${SITE.whatsapp}?text=${encodeURIComponent(text)}`;
 

@@ -6,17 +6,19 @@ import type { Db } from "./db.js";
 import type { Config } from "./config.js";
 import { HttpError, requireAuth, signToken } from "./http.js";
 import { verificationMail, type Mailer } from "./mail.js";
-import { phoneField } from "./phone.js";
+import { normalizePhone, phoneField } from "./phone.js";
 
 const registerInput = z.object({
   name: z.string().trim().min(2).max(80),
-  email: z.string().trim().toLowerCase().email().max(200),
+  email: z.union([z.literal(""), z.string().trim().toLowerCase().email().max(200)]).optional().transform(v => v || null),
   password: z.string().min(8).max(100),
   phone: phoneField,
 });
-const loginInput = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1).max(100) });
+// "login" is a mobile number or an email address (admins sign in with email). "email" is still accepted for older clients.
+const loginInput = z.object({ login: z.string().trim().min(1).max(200).optional(), email: z.string().trim().max(200).optional(), password: z.string().min(1).max(100) })
+  .refine(d => d.login || d.email, { message: "Enter your mobile number" });
 
-const publicUser = (u: any) => ({ id: u.id, name: u.name, email: u.email, role: u.role, emailVerified: !!u.email_verified, phone: u.phone ?? "", phoneVerified: !!u.phone_verified });
+const publicUser = (u: any) => ({ id: u.id, name: u.name, email: u.email ?? "", role: u.role, emailVerified: !!u.email_verified, phone: u.phone ?? "", phoneVerified: !!u.phone_verified });
 
 const TOKEN_HOURS = 24;
 const RESEND_AFTER_SECONDS = 60;
@@ -24,6 +26,7 @@ const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
 /** Emails a verification link. Returns whether it was sent; never throws, so sign-up still works if email is down. */
 export async function sendVerification(db: Db, cfg: Config, mailer: Mailer, user: { id: number; name: string; email: string }): Promise<boolean> {
+  if (!user.email) return false;
   if (!cfg.appUrl) { console.warn("APP_URL is not set, so verification emails cannot be sent"); return false; }
   // Only the newest link works. Only a hash of the token is stored.
   const token = randomBytes(32).toString("hex");
@@ -49,19 +52,27 @@ export function authRouter(db: Db, cfg: Config, mailer: Mailer) {
   r.post("/register", async (req, res) => {
     const d = registerInput.parse(req.body);
     const hash = await bcrypt.hash(d.password, 10);
-    const { rows } = await db.query(
-      "INSERT INTO users (email, name, password_hash, phone) VALUES ($1,$2,$3,$4) ON CONFLICT (email) DO NOTHING RETURNING id, name, email, role, email_verified, phone, phone_verified",
-      [d.email, d.name, hash, d.phone]);
-    if (!rows[0]) throw new HttpError(409, "An account with this email already exists");
-    const emailSent = await sendVerification(db, cfg, mailer, rows[0]);
+    if ((await db.query("SELECT 1 FROM users WHERE phone = $1", [d.phone])).rows[0]) throw new HttpError(409, "An account with this mobile number already exists. Try signing in.");
+    let rows: any[];
+    try {
+      rows = (await db.query(
+        "INSERT INTO users (email, name, password_hash, phone) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id, name, email, role, email_verified, phone, phone_verified",
+        [d.email, d.name, hash, d.phone])).rows;
+    } catch { rows = []; }
+    if (!rows[0]) throw new HttpError(409, "An account with this mobile number or email already exists");
+    const emailSent = d.email ? await sendVerification(db, cfg, mailer, rows[0]) : false;
     res.status(201).json({ token: signToken(rows[0], cfg.jwtSecret), user: publicUser(rows[0]), emailSent });
   });
 
   r.post("/login", async (req, res) => {
     const d = loginInput.parse(req.body);
-    const u = (await db.query("SELECT * FROM users WHERE email = $1", [d.email])).rows[0];
+    const id = d.login ?? d.email ?? "";
+    const phone = id.includes("@") ? null : normalizePhone(id);
+    const u = (await (phone
+      ? db.query("SELECT * FROM users WHERE phone = $1", [phone])
+      : db.query("SELECT * FROM users WHERE email = $1", [id.toLowerCase()]))).rows[0];
     const ok = u && (await bcrypt.compare(d.password, u.password_hash));
-    if (!ok) throw new HttpError(401, "Incorrect email or password");
+    if (!ok) throw new HttpError(401, "Incorrect mobile number or password");
     res.json({ token: signToken(u, cfg.jwtSecret), user: publicUser(u) });
   });
 
@@ -71,14 +82,22 @@ export function authRouter(db: Db, cfg: Config, mailer: Mailer) {
     res.json(publicUser(u));
   });
 
-  // Lets existing accounts add a phone number. A changed number is no longer marked verified.
+  // Change the phone number and/or the optional email. A changed number or address is no longer marked verified.
   r.patch("/me", requireAuth, async (req, res) => {
-    const d = z.object({ phone: phoneField }).parse(req.body);
-    await db.query("DELETE FROM phone_verifications WHERE user_id = $1 AND phone <> $2", [req.user!.id, d.phone]); // a pending code for the old number stops working
+    const d = z.object({ phone: phoneField.optional(), email: registerInput.shape.email }).parse(req.body);
+    const me = (await db.query("SELECT phone, email FROM users WHERE id = $1", [req.user!.id])).rows[0];
+    if (!me) throw new HttpError(401, "Account no longer exists");
+    const phone = d.phone ?? me.phone;
+    const email = "email" in req.body ? d.email : me.email;
+    if (phone !== me.phone && (await db.query("SELECT 1 FROM users WHERE phone = $1 AND id <> $2", [phone, req.user!.id])).rows[0]) throw new HttpError(409, "Another account already uses this mobile number");
+    if (email && email !== me.email && (await db.query("SELECT 1 FROM users WHERE email = $1 AND id <> $2", [email, req.user!.id])).rows[0]) throw new HttpError(409, "Another account already uses this email");
+    await db.query("DELETE FROM phone_verifications WHERE user_id = $1 AND phone <> $2", [req.user!.id, phone]); // a pending code for the old number stops working
     const { rows } = await db.query(
-      `UPDATE users SET phone = $2, phone_verified = CASE WHEN phone = $2 THEN phone_verified ELSE false END WHERE id = $1
-       RETURNING id, name, email, role, email_verified, phone, phone_verified`, [req.user!.id, d.phone]);
-    if (!rows[0]) throw new HttpError(401, "Account no longer exists");
+      `UPDATE users SET phone = $2, email = $3,
+         phone_verified = CASE WHEN phone = $2 THEN phone_verified ELSE false END,
+         email_verified = CASE WHEN email IS NOT DISTINCT FROM $3 THEN email_verified ELSE false END WHERE id = $1
+       RETURNING id, name, email, role, email_verified, phone, phone_verified`, [req.user!.id, phone, email]);
+    if (email && email !== me.email) await sendVerification(db, cfg, mailer, rows[0]);
     res.json(publicUser(rows[0]));
   });
 
@@ -125,6 +144,7 @@ export function authRouter(db: Db, cfg: Config, mailer: Mailer) {
   r.post("/resend-verification", requireAuth, async (req, res) => {
     const u = (await db.query("SELECT id, name, email, email_verified FROM users WHERE id = $1", [req.user!.id])).rows[0];
     if (!u) throw new HttpError(401, "Account no longer exists");
+    if (!u.email) throw new HttpError(400, "Add an email address first");
     if (u.email_verified) throw new HttpError(400, "Your email is already verified");
     const recent = (await db.query(
       `SELECT 1 FROM email_tokens WHERE user_id = $1 AND purpose = 'verify' AND created_at > now() - interval '${RESEND_AFTER_SECONDS} seconds'`, [u.id])).rows.length;

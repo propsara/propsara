@@ -21,7 +21,7 @@ function SearchesList() {
 
   async function open(s: SavedSearch) {
     try { await api("POST", `/saved-searches/${s.id}/seen`); } catch { /* viewing still works */ }
-    navigate("/buy?" + new URLSearchParams(Object.entries(s.query).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString());
+    navigate("/search?" + new URLSearchParams(Object.entries(s.query).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString());
   }
   async function remove(s: SavedSearch) {
     if (!confirm(`Delete the saved search "${s.name}"?`)) return;
@@ -29,7 +29,7 @@ function SearchesList() {
   }
 
   if (!data) return <Loading error={error} />;
-  if (data.length === 0) return <p className="muted">No saved searches yet. Set filters on <Link to="/buy">Buy</Link> and tap "Get alerts for this search".</p>;
+  if (data.length === 0) return <p className="muted">No saved searches yet. Set filters on <Link to="/search">Search</Link> and tap "Get alerts for this search".</p>;
   return (
     <div style={{ display: "grid", gap: 12 }}>
       {err && <div className="alert">{err}</div>}

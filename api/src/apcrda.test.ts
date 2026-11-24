@@ -29,7 +29,7 @@ let upstream: Server, upstreamHits = 0, exportHits = 0, contextHits = 0, plotQue
 let app: Server, base: string, db: Db;
 const cfg: Config = {
   port: 0, pgliteDir: "", jwtSecret: "t", corsOrigin: "http://localhost", rateLimit: false, seedSamples: false,
-  apcrdaLookup: true, apcrdaBase: "", production: false, requirePhoneVerified: false, appUrl: "http://site.test", adminEmail: "admin@test.local", adminPassword: "admin-pass-123",
+  apcrdaLookup: true, apcrdaBase: "", production: false, requirePhoneVerified: false, appUrl: "http://site.test", adminEmail: "admin@test.local", adminPassword: "admin-pass-123", leadsEmail: "",
 };
 
 before(async () => {
@@ -55,6 +55,8 @@ before(async () => {
     plotQuery = q; // the plot layer (7)
     const where = q.get("where") ?? "";
     if (where.includes("55-555-5555-55-E55")) return void res.end(JSON.stringify({ error: { code: 500, message: "boom" } }));
+    if (where === "UPPER(plot_code) LIKE '%2974-11-C18%'") return void res.end(JSON.stringify({ features: [
+      { attributes: { plot_code: "13-535-2974-11-C18", village: "Thullur" } }, { attributes: { plot_code: "13-540-2974-11-C18", village: "Mandadam" } }] }));
     if (where.includes("13-535-2974-11-C18")) {
       // Mirror a careless server: it would return the personal fields if they were requested.
       const wanted = (q.get("outFields") ?? "").split(",");
@@ -187,6 +189,16 @@ test("snapshot frame and distance maths", () => {
   assert.ok(Math.abs(distanceToPolygonM(0.002, 0.0005, sq) - 110.6) < 2);
 });
 
+test("search by the last parts of a code lists the matching full codes", async () => {
+  const r = await get("/apcrda/search?q=2974-11-c18");
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.matches.map((m: any) => m.code), ["13-535-2974-11-C18", "13-540-2974-11-C18"]);
+  assert.equal(r.body.matches[1].village, "Mandadam");
+  assert.equal((await get("/apcrda/search?q=2974")).status, 400, "one part is too vague");
+  assert.equal((await get("/apcrda/search?q=1'%20OR%201=1--")).status, 400, "only letters, digits and dashes");
+  assert.deepEqual((await get("/apcrda/search?q=13-535-2974-11-C18")).body.matches, [{ code: "13-535-2974-11-C18", village: null }]);
+});
+
 test("maps upstream failures to clear errors", async () => {
   assert.equal((await get("/apcrda/99-999-9999-99-X99")).status, 404);
   assert.equal((await get("/apcrda/55-555-5555-55-E55")).status, 502);
@@ -245,7 +257,7 @@ test("approving a listing fetches its APCRDA details and pictures ahead of time"
   await x.d.query("DELETE FROM apcrda_snapshots"); await x.d.query("DELETE FROM apcrda_cache");
   await x.d.query("DELETE FROM plots"); // the same plot code cannot be listed twice
   const user = (await x.call("POST", "/auth/register", { name: "Uma", email: "uma@test.local", password: "password123", phone: "9876543210" })).body.token;
-  await x.d.query("UPDATE users SET email_verified = true WHERE email = $1", ["uma@test.local"]);
+  await x.d.query("UPDATE users SET phone_verified = true WHERE email = $1", ["uma@test.local"]);
   const minePost = await x.call("POST", "/plots", { ...plotBody, title: "Pending plot" }, user);
   assert.equal(minePost.status, 201, JSON.stringify(minePost.body));
   const mine = minePost.body;

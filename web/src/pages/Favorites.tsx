@@ -13,6 +13,6 @@ export function FavoritesList() {
   useEffect(() => { reload(); }, [favs.size, reload]);
   if (!data) return <Loading error={error} />;
   return data.length === 0
-    ? <p className="muted">No favorite plots yet. <Link to="/buy">Browse plots</Link></p>
+    ? <p className="muted">No favorite plots yet. <Link to="/search">Browse plots</Link></p>
     : <div className="grid">{data.map((p) => <PlotCard key={p.id} plot={p} />)}</div>;
 }

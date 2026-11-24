@@ -37,6 +37,9 @@ export function normalizeCode(raw: string): string {
   return code;
 }
 
+/** A full code has five parts (13-535-2974-11-C18). Fewer parts is a partial code, matched against the end. */
+export const isFullCode = (code: string) => code.split("-").length >= 5;
+
 const num = z.number().nullable().optional();
 const str = z.string().nullable().optional();
 const ring = z.array(z.array(z.number()).min(2));
@@ -210,6 +213,25 @@ async function queryPlot(base: string, code: string, outFields: string) {
   const f = parsed.data.features?.[0];
   if (!f) throw new HttpError(404, "No plot found with that code in APCRDA records");
   return f;
+}
+
+/** Plots whose code contains the given last parts, e.g. 2955-7-C18 (the same match APCRDA's own search uses). Several villages can share one, so this returns a short list. */
+export async function searchCodes(base: string, suffix: string): Promise<{ code: string; village: string | null }[]> {
+  const { service, layerId } = layerUrl(base);
+  const url = new URL(`${service}/${layerId}/query`);
+  // The suffix is validated to [0-9A-Z-], so it cannot break out of the quoted SQL string.
+  url.search = new URLSearchParams({
+    where: `UPPER(plot_code) LIKE '%${suffix}%'`, outFields: "plot_code,village", returnGeometry: "false", resultRecordCount: "20", f: "json",
+  }).toString();
+  let json: unknown;
+  try { json = await getJson(url); }
+  catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(504, "APCRDA's map service did not respond. Try again later.");
+  }
+  const parsed = plotResponse.safeParse(json);
+  if (!parsed.success || parsed.data.error) throw new HttpError(502, "APCRDA's map service returned an unexpected answer.");
+  return (parsed.data.features ?? []).map((f) => ({ code: f.attributes.plot_code, village: (f.attributes.village as string | null | undefined) ?? null }));
 }
 
 /** The service gives [lng, lat]; we use [lat, lng]. */
@@ -420,6 +442,16 @@ export function apcrdaRouter(db: Db, cfg: Config) {
     ...(layer && { mapService: layer[1], layerId: Number(layer[2]) }),
   }));
   const enabled = () => { if (!cfg.apcrdaLookup) throw new HttpError(503, "APCRDA plot lookup is not enabled"); };
+
+  // Search by the last parts of a code (e.g. 2955-7-C18). Returns the matching full codes to choose from.
+  r.get("/search", async (req, res) => {
+    enabled();
+    const q = normalizeCode(String(req.query.q ?? ""));
+    if (isFullCode(q)) return res.json({ matches: [{ code: q, village: null }] });
+    if (q.split("-").filter(Boolean).length < 2) throw new HttpError(400, "Enter at least the last two parts of the code, like 2955-7-C18");
+    await throttle(req, res)();
+    res.json({ matches: await searchCodes(cfg.apcrdaBase, q) });
+  });
 
   r.get("/:code/snapshot", async (req, res) => {
     enabled();

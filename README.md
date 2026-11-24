@@ -27,7 +27,7 @@ Other scripts: `npm test` (API tests), `npm run typecheck`, `npm run build` (web
 | Route | Page |
 | --- | --- |
 | `/` | Home with quick search, latest plots, locations |
-| `/buy` | Search and filter plots (URL-driven filters, pagination) |
+| `/search` | One-screen map and list search (type, location, facing, plus a filter menu). `/buy` still redirects here |
 | `/plots/:id` | Plot detail, enquiry form, nearby plots, map |
 | `/locations/:village` | Location page with stats and budget quick-picks |
 | `/map` | Map search with filters and "search as I move" |

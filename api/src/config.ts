@@ -34,6 +34,8 @@ export interface Config {
   smtpUrl?: string;
   /** The business WhatsApp number (digits with country code). Phone verification messages are sent to it. */
   whatsappNumber?: string;
+  /** Where new enquiries and buyer requirements are emailed. Empty turns it off. */
+  leadsEmail: string;
   /** Optional: connect WhatsApp's webhook so verification is automatic instead of confirmed by the team. */
   whatsappVerifyToken?: string;
   whatsappAppSecret?: string;
@@ -61,6 +63,7 @@ export function loadConfig(): Config {
     resendApiKey: process.env.RESEND_API_KEY || undefined,
     smtpUrl: process.env.SMTP_URL || undefined,
     whatsappNumber: (process.env.WHATSAPP_NUMBER || "").replace(/\D/g, "") || undefined,
+    leadsEmail: (process.env.LEADS_EMAIL ?? "sales@saravest.in").trim(),
     whatsappVerifyToken: process.env.WHATSAPP_VERIFY_TOKEN || undefined,
     whatsappAppSecret: process.env.WHATSAPP_APP_SECRET || undefined,
     requirePhoneVerified: process.env.REQUIRE_PHONE_VERIFIED === "true",

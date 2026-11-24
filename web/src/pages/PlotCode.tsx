@@ -27,8 +27,20 @@ export default function PlotCode() {
   const [official, setOfficial] = useState<ApcrdaResult | null>(null);
   const [listing, setListing] = useState<Listing | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
+  const [choices, setChoices] = useState<{ code: string; village: string | null }[]>([]);
 
   async function run(c: string) {
+    setChoices([]);
+    // Only the last parts of a code (like 2955-7-C18)? Find the full code(s) first.
+    if (apcrdaOn && c.trim().split("-").length < 5) {
+      setBusy(true); setOfficial(null); setListing(null); setNotes([]);
+      try {
+        const { matches } = await api<{ matches: { code: string; village: string | null }[] }>("GET", `/apcrda/search?q=${encodeURIComponent(c.trim())}`);
+        if (matches.length === 0) { setNotes(["No plot found ending with that code in APCRDA records."]); setBusy(false); return; }
+        if (matches.length > 1) { setChoices(matches); setBusy(false); return; }
+        setCode(matches[0].code); c = matches[0].code;
+      } catch (x) { setNotes([errorText(x)]); setBusy(false); return; }
+    }
     const q = encodeURIComponent(c.trim());
     setBusy(true); setOfficial(null); setListing(null); setNotes([]);
     const [o, l] = await Promise.allSettled([
@@ -61,12 +73,16 @@ export default function PlotCode() {
     <section><div className="wrap">
       <div className="narrow">
         <h1>Plot code lookup</h1>
-        <p className="muted">Enter an LPS plot code (for example <code>13-535-2974-11-C18</code>) to see its official details{apcrdaOn ? " from APCRDA's GIS records" : ""}, price context and nearby plots.</p>
+        <p className="muted">Enter an LPS plot code (for example <code>13-535-2974-11-C18</code>, or just the last parts like <code>2974-11-C18</code>) to see its official details{apcrdaOn ? " from APCRDA's GIS records" : ""}, price context and nearby plots.</p>
         <form className="stack" onSubmit={lookup}>
-          <div><label htmlFor="pc">Plot code</label><input id="pc" value={code} onChange={(e) => setCode(e.target.value)} required maxLength={40} placeholder="13-535-2974-11-C18" autoCapitalize="characters" /></div>
+          <div><label htmlFor="pc">Plot code</label><input id="pc" value={code} onChange={(e) => setCode(e.target.value)} required maxLength={40} placeholder="13-535-2974-11-C18 or 2974-11-C18" autoCapitalize="characters" /></div>
           <button className="btn" disabled={busy}>{busy ? "Searching…" : "Search"}</button>
         </form>
         {notes.map((n) => <div key={n} className="alert" style={{ marginTop: 16 }}>{n}</div>)}
+        {choices.length > 0 && <div className="panel" style={{ marginTop: 16 }}>
+          <p>{choices.length} plots end with that code. Pick yours:</p>
+          <ul className="plain">{choices.map((m) => <li key={m.code}><button className="link" onClick={() => jump(m.code)}>{m.code}</button>{m.village ? ` · ${m.village}` : ""}</li>)}</ul>
+        </div>}
       </div>
 
       {p && (

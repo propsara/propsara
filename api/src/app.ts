@@ -27,9 +27,10 @@ export function createApp(db: Db, cfg: Config, deps: { mailer?: Mailer } = {}) {
   const authLimiter = cfg.rateLimit
     ? rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false })
     : (_q: any, _s: any, n: () => void) => n();
-  app.use("/api/auth", authLimiter, authRouter(db, cfg, deps.mailer ?? createMailer(cfg)));
+  const mailer = deps.mailer ?? createMailer(cfg);
+  app.use("/api/auth", authLimiter, authRouter(db, cfg, mailer));
   app.use("/api", plotsRouter(db, cfg));
-  app.use("/api", leadsRouter(db, cfg));
+  app.use("/api", leadsRouter(db, cfg, mailer));
   app.use("/api/apcrda", apcrdaRouter(db, cfg));
   app.use("/api/saved-searches", savedSearchRouter(db));
   app.use("/api/admin/alerts", alertsAdminRouter(db));

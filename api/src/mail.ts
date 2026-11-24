@@ -65,3 +65,21 @@ export function verificationMail(name: string, link: string): Omit<Mail, "to"> {
       <p style="color:#58697a;font-size:14px">This link works for 24 hours. If you did not create an account, you can ignore this message.</p></div>`,
   };
 }
+
+/** Email to the sales team when a visitor asks about a plot or posts a requirement. */
+export function leadMail(kind: "enquiry" | "requirement", f: { name: string; phone: string; email?: string; plot?: string; text?: string; budget?: number | null }): Omit<Mail, "to"> {
+  const rows: [string, string][] = [
+    ["Name", f.name], ["Phone", f.phone], ...(f.email ? [["Email", f.email] as [string, string]] : []),
+    ...(f.plot ? [["Plot", f.plot] as [string, string]] : []),
+    ...(f.budget ? [["Budget", `₹${f.budget.toLocaleString("en-IN")}`] as [string, string]] : []),
+    ...(f.text ? [["Message", f.text] as [string, string]] : []),
+  ];
+  const title = kind === "enquiry" ? "New plot enquiry" : "New buyer requirement";
+  return {
+    subject: `${title}: ${f.name}${f.plot ? ` (${f.plot})` : ""}`,
+    text: `${title} on SaraProps\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nCall or WhatsApp them soon.`,
+    html: `<div style="font-family:system-ui,sans-serif;max-width:520px;color:#0c1c26"><h2 style="color:#16367f">${title}</h2>
+      <table cellpadding="6" style="border-collapse:collapse">${rows.map(([k, v]) => `<tr><td style="color:#58697a;vertical-align:top">${esc(k)}</td><td><b>${esc(v)}</b></td></tr>`).join("")}</table>
+      <p style="color:#58697a;font-size:14px">Call or WhatsApp them soon.</p></div>`,
+  };
+}

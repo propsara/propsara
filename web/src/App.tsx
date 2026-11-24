@@ -4,7 +4,7 @@ import { useAuth } from "./auth";
 import Logo from "./components/Logo";
 import { SITE, waLink } from "./config";
 import Home from "./pages/Home";
-import Buy from "./pages/Buy";
+import Search from "./pages/Search";
 import PlotDetail from "./pages/PlotDetail";
 import Location from "./pages/Location";
 import PlotCode from "./pages/PlotCode";
@@ -19,6 +19,7 @@ import Tools from "./pages/Tools";
 import { PostProperty, EditProperty } from "./pages/PostProperty";
 import MyListings from "./pages/MyListings";
 import Admin from "./pages/Admin";
+import Icon from "./components/Icon";
 
 function Guard({ admin, children }: { admin?: boolean; children: ReactNode }) {
   const { user, ready } = useAuth();
@@ -35,7 +36,7 @@ function AccountBanner() {
   const loc = useLocation();
   if (!user || user.role === "admin" || loc.pathname === "/account" || loc.pathname === "/verify-email") return null;
   const msg = !user.phone ? "Add your mobile number so buyers and our team can reach you."
-    : !user.emailVerified && !user.phoneVerified ? "Verify your WhatsApp number or your email address to start posting. Either one is enough." : "";
+    : !user.phoneVerified ? "Verify your mobile number on WhatsApp to start posting and saving searches." : "";
   if (!msg) return null;
   return <div className="banner" role="status"><div className="wrap">{msg} <Link to="/account"><b>Fix it now</b></Link></div></div>;
 }
@@ -51,7 +52,7 @@ function Layout() {
         <Link to="/" aria-label="SaraProps home"><Logo /></Link>
         <button className="btn alt sm menu-btn" onClick={() => setOpen(!open)} aria-expanded={open}>Menu</button>
         <nav className={"main" + (open ? " open" : "")}>
-          <NavLink to="/buy">Buy</NavLink>
+          <NavLink to="/search">Search</NavLink>
           <NavLink to="/plot-code">Plot Code</NavLink>
           <NavLink to="/tools">Tools</NavLink>
           <NavLink to="/contact">Contact</NavLink>
@@ -73,19 +74,21 @@ function Layout() {
             <p style={{ maxWidth: 320 }}>APCRDA LPS residential and commercial plots in Amaravati, searchable by village, price, facing and size. Talk to us directly on call or WhatsApp.</p>
           </div>
           <div><h4>Explore</h4><ul>
-            <li><Link to="/buy">Buy plots</Link></li><li><Link to="/buy?view=map">Map search</Link></li>
+            <li><Link to="/search">Search plots</Link></li>
             <li><Link to="/plot-code">Plot code lookup</Link></li><li><Link to="/contact?topic=plot">Buyer requirement</Link></li></ul></div>
           <div><h4>Account</h4><ul>
             <li><Link to="/post">Post property</Link></li><li><Link to="/my-listings">My listings</Link></li>
             <li><Link to="/saved">Saved plots &amp; alerts</Link></li><li><Link to="/tools">Buyer tools</Link></li><li><Link to="/login">Sign in</Link></li></ul></div>
           <div><h4>Contact</h4><ul>
+            <li>{SITE.seller}</li>
             <li><a href={`tel:${SITE.phone}`}>{SITE.phone}</a></li>
+            <li><a href={`mailto:${SITE.email}`}>{SITE.email}</a></li>
             <li><a href={waLink("Hi SaraProps")} target="_blank" rel="noopener noreferrer">WhatsApp us</a></li>
             <li><Link to="/contact">Send a message</Link></li></ul></div>
         </div>
         <div className="fine">© {new Date().getFullYear()} {SITE.name}. Listings are indicative; verify documents before purchase.</div>
       </div></footer>
-      <a className="wafab" href={waLink("Hi SaraProps, I'm interested in plots.")} target="_blank" rel="noopener noreferrer">WhatsApp</a>
+      <a className="wafab" href={waLink("Hi SaraProps, I'm interested in plots.")} target="_blank" rel="noopener noreferrer"><Icon name="whatsapp" size={20} /> WhatsApp</a>
     </>
   );
 }
@@ -95,10 +98,11 @@ export default function App() {
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Home />} />
-        <Route path="buy" element={<Buy />} />
+        <Route path="search" element={<Search />} />
+        <Route path="buy" element={<Navigate to="/search" replace />} /> {/* old links */}
         <Route path="plots/:id" element={<PlotDetail />} />
         <Route path="locations/:village" element={<Location />} />
-        <Route path="map" element={<Navigate to="/buy?view=map" replace />} />
+        <Route path="map" element={<Navigate to="/search" replace />} />
         <Route path="plot-code" element={<PlotCode />} />
         <Route path="requirement" element={<Navigate to="/contact?topic=plot" replace />} />
         <Route path="contact" element={<Contact />} />
