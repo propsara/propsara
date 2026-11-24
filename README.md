@@ -49,21 +49,19 @@ New listings from regular users start as `pending` and appear publicly only afte
 
 ## Deploy to Vercel
 
-Two Vercel projects from this one repo, plus a Neon database.
+One Vercel project with two services (see `vercel.json`), plus a Neon database. Both are served from one domain: `/api/*` goes to the Express service (`api/`) and everything else to the Vite app (`web/`), so no CORS or API URL setup is needed.
 
 1. **Neon**: create a project at neon.tech and copy the **pooled** connection string.
-2. **API project**: import the repo in Vercel with *Root Directory* `api`. Framework preset: Other. Environment variables:
+2. **Vercel**: import the repo as a single project (leave the root directory as the repo root). Vercel reads `vercel.json` and builds both services.
+3. Add environment variables to the project:
    - `DATABASE_URL`: the Neon connection string
    - `JWT_SECRET`: a long random string (the API refuses to start in production without it)
    - `ADMIN_EMAIL`, `ADMIN_PASSWORD`: the admin account, created/updated on each cold start
-   - `CORS_ORIGIN`: the web project's URL, e.g. `https://saraprops.vercel.app` (comma-separate several)
+   - `VITE_WHATSAPP`, `VITE_PHONE`: your contact numbers (used at build time)
    - `SEED_SAMPLES=true` only if you want the sample listings in production (off by default)
-3. **Web project**: import the repo again with *Root Directory* `web`. Framework preset: Vite. Environment variables:
-   - `VITE_API_URL`: the API project's URL (no trailing slash)
-   - `VITE_WHATSAPP`, `VITE_PHONE`
-4. Deploy the API first, then set `VITE_API_URL` and deploy the web project. Check `<api-url>/api/health`.
+4. Deploy, then check `https://<your-domain>/api/health`.
 
-Rate limits are kept in memory per serverless instance, so they are a soft guard, not a strict one.
+No service calls another service (the browser calls `/api` through the public rewrite), so there are no bindings. Rate limits are kept in memory per serverless instance, so they are a soft guard, not a strict one.
 
 ## Before going live
 
