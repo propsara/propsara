@@ -4,7 +4,8 @@ import { z } from "zod";
 import type { Db } from "./db.js";
 import type { Config } from "./config.js";
 import { HttpError, parseId, requireAdmin } from "./http.js";
-import { COLS, toPlot } from "./plots.js";
+import { COLS, DOC_KEYS, cleanDocs, toPlot } from "./plots.js";
+import { queueAlerts } from "./alerts.js";
 
 const phone = z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/, "Enter a valid phone number");
 const enquiryInput = z.object({
@@ -60,6 +61,7 @@ export function adminRouter(db: Db) {
       users: await c("SELECT count(*)::int AS n FROM users"),
       enquiries: await c("SELECT count(*)::int AS n FROM enquiries"),
       requirements: await c("SELECT count(*)::int AS n FROM buyer_requirements"),
+      alerts: await c("SELECT count(*)::int AS n FROM search_alerts WHERE sent_at IS NULL"),
     });
   });
 
@@ -74,8 +76,26 @@ export function adminRouter(db: Db) {
   r.patch("/plots/:id/status", async (req, res) => {
     const id = parseId(req.params.id);
     const d = z.object({ status: z.enum(["pending", "approved", "rejected"]), badge: z.string().trim().max(30).optional() }).parse(req.body);
+    const prev = (await db.query("SELECT status FROM plots WHERE id = $1", [id])).rows[0];
+    if (!prev) throw new HttpError(404, "Plot not found");
     const { rows } = await db.query(
-      `UPDATE plots SET status = $2, badge = COALESCE($3, badge) WHERE id = $1 RETURNING ${COLS}`, [id, d.status, d.badge ?? null]);
+      `UPDATE plots SET status = $2, badge = COALESCE($3, badge),
+         approved_at = CASE WHEN $2 = 'approved' AND status <> 'approved' THEN now() WHEN $2 <> 'approved' THEN NULL ELSE approved_at END
+       WHERE id = $1 RETURNING ${COLS}`, [id, d.status, d.badge ?? null]);
+    if (d.status === "approved" && prev.status !== "approved") await queueAlerts(db, id);
+    res.json(toPlot(rows[0]));
+  });
+
+  // Verification is only ever set here, by an admin, after checking the seller's claims.
+  r.patch("/plots/:id/verification", async (req, res) => {
+    const id = parseId(req.params.id);
+    const flags = z.object(Object.fromEntries(DOC_KEYS.map((k) => [k, z.boolean().optional()])));
+    const d = z.object({ verifiedOwner: z.boolean().optional(), verifiedApproval: z.boolean().optional(), verifiedDocs: flags.optional() }).parse(req.body);
+    const { rows } = await db.query(
+      `UPDATE plots SET verified_owner = COALESCE($2, verified_owner), verified_approval = COALESCE($3, verified_approval),
+         verified_docs = COALESCE($4::jsonb, verified_docs)
+       WHERE id = $1 RETURNING ${COLS}`,
+      [id, d.verifiedOwner ?? null, d.verifiedApproval ?? null, d.verifiedDocs ? JSON.stringify(cleanDocs(d.verifiedDocs)) : null]);
     if (!rows[0]) throw new HttpError(404, "Plot not found");
     res.json(toPlot(rows[0]));
   });

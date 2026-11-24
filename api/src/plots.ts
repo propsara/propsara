@@ -1,10 +1,22 @@
 import { Router } from "express";
+import express from "express";
 import { z } from "zod";
 import type { Db } from "./db.js";
 import { HttpError, parseId, requireAuth } from "./http.js";
+import { queueAlerts } from "./alerts.js";
+import { FACINGS, TYPES, buildWhere, filterFields } from "./filters.js";
 
-const TYPES = ["Residential", "Commercial"] as const;
-const FACINGS = ["East", "West", "North", "South", "North-East", "North-West", "South-East", "South-West"] as const;
+export const APPROVALS = ["", "CRDA", "DTCP", "RERA", "Gram Panchayat", "Other"] as const;
+/** Documents a buyer should ask for. Sellers declare them; only an admin can mark them verified. */
+export const DOC_KEYS = ["ec", "saleDeed", "passbook", "layoutApproval", "taxReceipt", "adangal"] as const;
+export const MAX_PHOTOS = 8;
+
+const docFlags = z.object({
+  ec: z.boolean().optional(), saleDeed: z.boolean().optional(), passbook: z.boolean().optional(),
+  layoutApproval: z.boolean().optional(), taxReceipt: z.boolean().optional(), adangal: z.boolean().optional(),
+});
+export const cleanDocs = (d: Record<string, boolean | undefined>) =>
+  Object.fromEntries(DOC_KEYS.filter((k) => d[k]).map((k) => [k, true]));
 
 export const plotInput = z.object({
   title: z.string().trim().min(3).max(120),
@@ -18,27 +30,27 @@ export const plotInput = z.object({
   lat: z.number().min(-90).max(90).nullable().default(null),
   lng: z.number().min(-180).max(180).nullable().default(null),
   description: z.string().trim().max(2000).default(""),
+  approvalAuthority: z.enum(APPROVALS).default(""),
+  approvalNumber: z.string().trim().max(40).default(""),
+  docs: docFlags.default({}),
 });
 
 const listQuery = z.object({
-  type: z.enum(TYPES).optional(),
-  village: z.string().max(60).optional(),
-  facing: z.enum(FACINGS).optional(),
-  minSize: z.coerce.number().int().min(0).optional(),
-  maxSize: z.coerce.number().int().min(0).optional(),
+  ...filterFields,
   minLat: z.coerce.number().optional(),
   maxLat: z.coerce.number().optional(),
   minLng: z.coerce.number().optional(),
   maxLng: z.coerce.number().optional(),
-  maxPrice: z.coerce.number().min(0).optional(),
-  q: z.string().trim().max(80).optional(),
   sort: z.enum(["new", "lo", "hi"]).default("new"),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(12),
 });
 
 export const COLS = `id, owner_id, plot_code, title, village, type, facing, size_sq_yd, price_per_sq_yd,
-  (size_sq_yd::bigint * price_per_sq_yd)::float8 AS total_price, landmark, lat, lng, description, status, badge, created_at`;
+  (size_sq_yd::bigint * price_per_sq_yd)::float8 AS total_price, landmark, lat, lng, description, status, badge, created_at, approved_at,
+  approval_authority, approval_number, docs, verified_owner, verified_approval, verified_docs,
+  (SELECT ph.id FROM plot_photos ph WHERE ph.plot_id = plots.id ORDER BY ph.position, ph.id LIMIT 1) AS cover_photo_id,
+  (SELECT count(*)::int FROM plot_photos ph WHERE ph.plot_id = plots.id) AS photo_count`;
 
 export const toPlot = (r: any) => ({
   id: r.id,
@@ -58,10 +70,33 @@ export const toPlot = (r: any) => ({
   status: r.status,
   badge: r.badge,
   createdAt: r.created_at,
+  approvedAt: r.approved_at,
+  approvalAuthority: r.approval_authority,
+  approvalNumber: r.approval_number,
+  docs: r.docs ?? {},
+  verifiedOwner: r.verified_owner,
+  verifiedApproval: r.verified_approval,
+  verifiedDocs: r.verified_docs ?? {},
+  coverPhotoId: r.cover_photo_id ?? null,
+  photoCount: r.photo_count ?? 0,
 });
+
+/** Recognise the image types we accept from the first bytes, not from the client's claim. */
+function sniffImage(b: Buffer): "image/jpeg" | "image/png" | "image/webp" | null {
+  if (b.length > 12 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length > 12 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (b.length > 12 && b.subarray(0, 4).toString("ascii") === "RIFF" && b.subarray(8, 12).toString("ascii") === "WEBP") return "image/webp";
+  return null;
+}
 
 export function plotsRouter(db: Db) {
   const r = Router();
+
+  async function ownedPlot(req: express.Request, id: number) {
+    const cur = (await db.query("SELECT owner_id FROM plots WHERE id = $1", [id])).rows[0];
+    if (!cur) throw new HttpError(404, "Plot not found");
+    if (req.user!.role !== "admin" && cur.owner_id !== req.user!.id) throw new HttpError(403, "Not your listing");
+  }
 
   r.get("/meta", async (_req, res) => {
     const v = await db.query<{ village: string; n: number; avg: number }>(
@@ -79,23 +114,7 @@ export function plotsRouter(db: Db) {
 
   r.get("/plots", async (req, res) => {
     const q = listQuery.parse(req.query);
-    const conds = ["status = 'approved'"];
-    const params: unknown[] = [];
-    // Each "?" in sql is replaced by the same positional parameter.
-    const add = (sql: string, v: unknown) => { params.push(v); conds.push(sql.replaceAll("?", `$${params.length}`)); };
-    if (q.type) add("type = ?", q.type);
-    if (q.village) add("village = ?", q.village);
-    if (q.facing) add("facing = ?", q.facing);
-    if (q.minSize) add("size_sq_yd >= ?", q.minSize);
-    if (q.maxSize) add("size_sq_yd <= ?", q.maxSize);
-    if (q.minLat !== undefined && q.maxLat !== undefined && q.minLng !== undefined && q.maxLng !== undefined) {
-      add("lat BETWEEN ? AND", q.minLat); params.push(q.maxLat);
-      conds[conds.length - 1] += ` $${params.length}`;
-      add("lng BETWEEN ? AND", q.minLng); params.push(q.maxLng);
-      conds[conds.length - 1] += ` $${params.length}`;
-    }
-    if (q.maxPrice) add("size_sq_yd::bigint * price_per_sq_yd <= ?", q.maxPrice);
-    if (q.q) add("(title ILIKE ? OR village ILIKE ? OR landmark ILIKE ?)", `%${q.q.replace(/[%_\\]/g, "\\$&")}%`);
+    const { conds, params } = buildWhere(q);
     const where = conds.join(" AND ");
     const order = q.sort === "lo" ? "size_sq_yd::bigint * price_per_sq_yd ASC"
       : q.sort === "hi" ? "size_sq_yd::bigint * price_per_sq_yd DESC" : "created_at DESC, id DESC";
@@ -111,7 +130,8 @@ export function plotsRouter(db: Db) {
     const p = rows[0];
     const canSee = p && (p.status === "approved" || req.user?.role === "admin" || (req.user && p.owner_id === req.user.id));
     if (!canSee) throw new HttpError(404, "Plot not found");
-    res.json(toPlot(p));
+    const photos = await db.query("SELECT id FROM plot_photos WHERE plot_id = $1 ORDER BY position, id", [id]);
+    res.json({ ...toPlot(p), photoIds: photos.rows.map((x: any) => x.id) });
   });
 
   async function nearby(p: any, limit = 4) {
@@ -157,36 +177,77 @@ export function plotsRouter(db: Db) {
 
   r.post("/plots", requireAuth, async (req, res) => {
     const d = plotInput.parse(req.body);
-    const status = req.user!.role === "admin" ? "approved" : "pending";
+    const admin = req.user!.role === "admin";
     const { rows } = await db.query(
-      `INSERT INTO plots (owner_id, plot_code, title, village, type, facing, size_sq_yd, price_per_sq_yd, landmark, lat, lng, description, status)
-       VALUES ($1,$13,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING ${COLS}`,
-      [req.user!.id, d.title, d.village, d.type, d.facing, d.sizeSqYd, d.pricePerSqYd, d.landmark, d.lat, d.lng, d.description, status, d.plotCode]);
+      `INSERT INTO plots (owner_id, plot_code, title, village, type, facing, size_sq_yd, price_per_sq_yd, landmark, lat, lng, description,
+         status, approved_at, approval_authority, approval_number, docs)
+       VALUES ($1,$13,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, CASE WHEN $12 = 'approved' THEN now() END, $14,$15,$16::jsonb) RETURNING ${COLS}`,
+      [req.user!.id, d.title, d.village, d.type, d.facing, d.sizeSqYd, d.pricePerSqYd, d.landmark, d.lat, d.lng, d.description,
+        admin ? "approved" : "pending", d.plotCode, d.approvalAuthority, d.approvalNumber, JSON.stringify(cleanDocs(d.docs))]);
+    if (admin) await queueAlerts(db, rows[0].id);
     res.status(201).json(toPlot(rows[0]));
   });
 
   r.put("/plots/:id", requireAuth, async (req, res) => {
     const id = parseId(req.params.id);
     const d = plotInput.parse(req.body);
-    const cur = (await db.query("SELECT owner_id FROM plots WHERE id = $1", [id])).rows[0];
-    if (!cur) throw new HttpError(404, "Plot not found");
+    await ownedPlot(req, id);
     const admin = req.user!.role === "admin";
-    if (!admin && cur.owner_id !== req.user!.id) throw new HttpError(403, "Not your listing");
-    // Owner edits go back to review; admin edits keep the current status.
+    // Owner edits go back to review and clear admin verification of approval/documents,
+    // because the claims may have changed. Admin edits keep status and verification.
     const { rows } = await db.query(
       `UPDATE plots SET plot_code=$13, title=$2, village=$3, type=$4, facing=$5, size_sq_yd=$6, price_per_sq_yd=$7, landmark=$8,
-         lat=$9, lng=$10, description=$11, status = CASE WHEN $12 THEN status ELSE 'pending' END
+         lat=$9, lng=$10, description=$11, status = CASE WHEN $12 THEN status ELSE 'pending' END,
+         approval_authority=$14, approval_number=$15, docs=$16::jsonb,
+         verified_approval = CASE WHEN $12 THEN verified_approval ELSE false END,
+         verified_docs = CASE WHEN $12 THEN verified_docs ELSE '{}'::jsonb END
        WHERE id = $1 RETURNING ${COLS}`,
-      [id, d.title, d.village, d.type, d.facing, d.sizeSqYd, d.pricePerSqYd, d.landmark, d.lat, d.lng, d.description, admin, d.plotCode]);
+      [id, d.title, d.village, d.type, d.facing, d.sizeSqYd, d.pricePerSqYd, d.landmark, d.lat, d.lng, d.description, admin, d.plotCode,
+        d.approvalAuthority, d.approvalNumber, JSON.stringify(cleanDocs(d.docs))]);
     res.json(toPlot(rows[0]));
   });
 
   r.delete("/plots/:id", requireAuth, async (req, res) => {
     const id = parseId(req.params.id);
-    const cur = (await db.query("SELECT owner_id FROM plots WHERE id = $1", [id])).rows[0];
-    if (!cur) throw new HttpError(404, "Plot not found");
-    if (req.user!.role !== "admin" && cur.owner_id !== req.user!.id) throw new HttpError(403, "Not your listing");
+    await ownedPlot(req, id);
     await db.query("DELETE FROM plots WHERE id = $1", [id]);
+    res.status(204).end();
+  });
+
+  // --- Photos (stored in the database; the browser resizes to a few hundred KB before upload) ---
+  r.get("/photos/:id", async (req, res) => {
+    const row = (await db.query("SELECT content_type, data FROM plot_photos WHERE id = $1", [parseId(req.params.id)])).rows[0];
+    if (!row) throw new HttpError(404, "Photo not found");
+    res.set({
+      "content-type": row.content_type,
+      "cache-control": "public, max-age=31536000, immutable",
+      "cross-origin-resource-policy": "cross-origin",
+      "x-content-type-options": "nosniff",
+    });
+    res.send(Buffer.from(row.data));
+  });
+
+  r.post("/plots/:id/photos", requireAuth,
+    express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "3mb" }),
+    async (req, res) => {
+      const id = parseId(req.params.id);
+      await ownedPlot(req, id);
+      const body = req.body as unknown;
+      if (!Buffer.isBuffer(body) || body.length === 0) throw new HttpError(415, "Send a JPEG, PNG or WebP image");
+      const type = sniffImage(body);
+      if (!type) throw new HttpError(415, "That file is not a valid JPEG, PNG or WebP image");
+      const n = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM plot_photos WHERE plot_id = $1", [id])).rows[0].n;
+      if (n >= MAX_PHOTOS) throw new HttpError(400, `A listing can have at most ${MAX_PHOTOS} photos`);
+      const { rows } = await db.query(
+        "INSERT INTO plot_photos (plot_id, content_type, data, position) VALUES ($1,$2,$3,$4) RETURNING id",
+        [id, type, body, n]);
+      res.status(201).json({ id: rows[0].id });
+    });
+
+  r.delete("/plots/:id/photos/:photoId", requireAuth, async (req, res) => {
+    const id = parseId(req.params.id);
+    await ownedPlot(req, id);
+    await db.query("DELETE FROM plot_photos WHERE id = $1 AND plot_id = $2", [parseId(req.params.photoId), id]);
     res.status(204).end();
   });
 

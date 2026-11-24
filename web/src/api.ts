@@ -9,6 +9,20 @@ export const setToken = (t: string | null) => {
 // Empty in dev (Vite proxies /api). Set VITE_API_URL to the API origin in production.
 const BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 
+export const photoUrl = (id: number) => `${BASE}/api/photos/${id}`;
+
+export async function uploadPhoto(plotId: number, blob: Blob): Promise<number> {
+  const token = getToken();
+  const res = await fetch(`${BASE}/api/plots/${plotId}/photos`, {
+    method: "POST",
+    headers: { "content-type": blob.type, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: blob,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, data.error ?? "Upload failed");
+  return data.id as number;
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string, public details: string[] = []) { super(message); }
 }

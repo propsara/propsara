@@ -4,10 +4,11 @@ import { api, errorText, useGet } from "../api";
 import { Loading } from "../components/bits";
 import { inr, type Plot, type Status } from "../types";
 
-interface Stats { pending: number; approved: number; users: number; enquiries: number; requirements: number }
+interface Stats { pending: number; approved: number; users: number; enquiries: number; requirements: number; alerts: number }
+interface AlertRow { id: number; searchName: string; phone: string; userName: string; plot: { id: number; title: string; village: string; sizeSqYd: number; totalPrice: number } }
 interface Enquiry { id: number; plotId: number | null; plotTitle: string | null; name: string; phone: string; message: string; createdAt: string }
 interface Req { id: number; name: string; phone: string; email: string; requirement: string; budgetMax: number | null; createdAt: string }
-type Tab = "pending" | "approved" | "rejected" | "enquiries" | "requirements";
+type Tab = "pending" | "approved" | "rejected" | "enquiries" | "requirements" | "alerts";
 
 const date = (s: string) => new Date(s).toLocaleString();
 
@@ -19,14 +20,21 @@ export default function Admin() {
   const plots = useGet<Plot[]>(isPlots ? `/admin/plots?status=${tab}` : null);
   const enquiries = useGet<Enquiry[]>(tab === "enquiries" ? "/admin/enquiries" : null);
   const reqs = useGet<Req[]>(tab === "requirements" ? "/admin/requirements" : null);
+  const alerts = useGet<AlertRow[]>(tab === "alerts" ? "/admin/alerts" : null);
 
   async function setStatus(p: Plot, status: Status) {
     try { await api("PATCH", `/admin/plots/${p.id}/status`, { status }); plots.reload(); stats.reload(); }
     catch (x) { setErr(errorText(x)); }
   }
 
+  async function markSent(a: AlertRow) {
+    try { await api("PATCH", `/admin/alerts/${a.id}/sent`); alerts.reload(); stats.reload(); } catch (x) { setErr(errorText(x)); }
+  }
+  const waText = (a: AlertRow) =>
+    `Hi ${a.userName}, a new plot matching your "${a.searchName}" search is on SaraProps: ${a.plot.title}, ${a.plot.village} (${a.plot.sizeSqYd} sq.yd, ${inr(a.plot.totalPrice)}). ${window.location.origin}/plots/${a.plot.id}`;
+
   const tabs: [Tab, string][] = [["pending", `Pending (${stats.data?.pending ?? "…"})`], ["approved", `Approved (${stats.data?.approved ?? "…"})`],
-    ["rejected", "Rejected"], ["enquiries", `Enquiries (${stats.data?.enquiries ?? "…"})`], ["requirements", `Requirements (${stats.data?.requirements ?? "…"})`]];
+    ["rejected", "Rejected"], ["enquiries", `Enquiries (${stats.data?.enquiries ?? "…"})`], ["requirements", `Requirements (${stats.data?.requirements ?? "…"})`], ["alerts", `WhatsApp alerts (${stats.data?.alerts ?? "…"})`]];
 
   return (
     <section><div className="wrap">
@@ -50,6 +58,16 @@ export default function Admin() {
           <tbody>{enquiries.data.map((e) => (
             <tr key={e.id}><td>{date(e.createdAt)}</td><td>{e.name}</td><td><a href={`tel:${e.phone}`}>{e.phone}</a></td>
               <td>{e.plotId ? <Link to={`/plots/${e.plotId}`}>{e.plotTitle}</Link> : "General"}</td><td>{e.message}</td></tr>))}</tbody></table>))}
+
+      {tab === "alerts" && (!alerts.data ? <Loading error={alerts.error} /> : alerts.data.length === 0 ? <p className="muted">No alerts waiting. They appear when an approved plot matches a saved search.</p> : (<>
+        <p className="muted">Open WhatsApp with the message ready, send it, then tap "Mark sent".</p>
+        <table><thead><tr><th>Customer</th><th>Search</th><th>Plot</th><th /></tr></thead>
+          <tbody>{alerts.data.map((a) => (
+            <tr key={a.id}><td>{a.userName}<div className="muted">+{a.phone}</div></td><td>{a.searchName}</td>
+              <td><Link to={`/plots/${a.plot.id}`}>{a.plot.title}</Link><div className="muted">{a.plot.village} · {inr(a.plot.totalPrice)}</div></td>
+              <td style={{ whiteSpace: "nowrap" }}>
+                <a className="btn wa sm" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${a.phone}?text=${encodeURIComponent(waText(a))}`}>Send on WhatsApp</a>{" "}
+                <button className="btn alt sm" onClick={() => markSent(a)}>Mark sent</button></td></tr>))}</tbody></table></>))}
 
       {tab === "requirements" && (!reqs.data ? <Loading error={reqs.error} /> : reqs.data.length === 0 ? <p className="muted">No buyer requirements yet.</p> : (
         <table><thead><tr><th>When</th><th>Name</th><th>Contact</th><th>Budget</th><th>Requirement</th></tr></thead>

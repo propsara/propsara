@@ -1,22 +1,65 @@
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, errorText, photoUrl, useGet } from "../api";
 import { useAuth } from "../auth";
-import { useGet } from "../api";
 import { LeadForm, Loading } from "../components/bits";
 import MapView from "../components/MapView";
+import PlotArt from "../components/PlotArt";
 import PlotCard from "../components/PlotCard";
+import { SizeUnits, Trust } from "../components/Trust";
 import { SITE, waLink } from "../config";
-import { inr, type Plot } from "../types";
+import { DOC_KEYS, DOC_LABELS, inr, type DocKey, type Plot } from "../types";
+
+function Gallery({ plot }: { plot: Plot }) {
+  const ids = plot.photoIds ?? [];
+  const [i, setI] = useState(0);
+  return (
+    <div className="gallery" style={{ marginBottom: 16 }}>
+      <div className="main">{ids.length ? <img src={photoUrl(ids[Math.min(i, ids.length - 1)])} alt={plot.title} /> : <PlotArt id={plot.id} />}</div>
+      {ids.length > 1 && (
+        <div className="thumbs">{ids.map((id, n) => (
+          <button key={id} type="button" className={n === i ? "on" : ""} aria-label={`Photo ${n + 1}`} onClick={() => setI(n)}><img src={photoUrl(id)} alt="" /></button>))}
+        </div>)}
+    </div>
+  );
+}
+
+/** Admin-only: record what SaraProps has actually checked. */
+function VerifyPanel({ plot, onSaved }: { plot: Plot; onSaved: () => void }) {
+  const [owner, setOwner] = useState(plot.verifiedOwner);
+  const [approval, setApproval] = useState(plot.verifiedApproval);
+  const [docs, setDocs] = useState<Partial<Record<DocKey, boolean>>>(plot.verifiedDocs);
+  const [msg, setMsg] = useState("");
+  async function save() {
+    try {
+      await api("PATCH", `/admin/plots/${plot.id}/verification`, { verifiedOwner: owner, verifiedApproval: approval, verifiedDocs: docs });
+      setMsg("Saved"); onSaved();
+    } catch (e) { setMsg(errorText(e)); }
+  }
+  return (
+    <div className="panel" style={{ marginTop: 16 }}>
+      <h3>Admin: verification</h3>
+      <p className="muted">Tick only what you have personally checked. Buyers see these as "Verified".</p>
+      <label className="checkrow"><input type="checkbox" checked={owner} onChange={(e) => setOwner(e.target.checked)} /> Owner verified</label>
+      <label className="checkrow"><input type="checkbox" checked={approval} onChange={(e) => setApproval(e.target.checked)} /> Approval verified ({plot.approvalAuthority || "none declared"}{plot.approvalNumber ? ` ${plot.approvalNumber}` : ""})</label>
+      {DOC_KEYS.map((k) => (
+        <label key={k} className="checkrow"><input type="checkbox" checked={!!docs[k]} onChange={(e) => setDocs({ ...docs, [k]: e.target.checked })} /> {DOC_LABELS[k]} verified</label>))}
+      <button className="btn sm" onClick={save}>Save verification</button> {msg && <span className="muted">{msg}</span>}
+    </div>
+  );
+}
 
 export default function PlotDetail() {
   const { id } = useParams();
   const { user, favs, toggleFav } = useAuth();
   const navigate = useNavigate();
-  const { data: p, error } = useGet<Plot>(`/plots/${id}`);
+  const { data: p, error, reload } = useGet<Plot>(`/plots/${id}`);
   const near = useGet<(Plot & { distanceKm: number })[]>(p?.status === "approved" ? `/plots/${id}/nearby` : null);
 
   if (!p) return <div className="wrap" style={{ padding: 32 }}><Loading error={error} /></div>;
   const fav = favs.has(p.id);
   const code = p.plotCode || `#${p.id}`;
+  const costQs = `price=${Math.round(p.totalPrice)}`;
 
   return (
     <section><div className="wrap">
@@ -24,6 +67,7 @@ export default function PlotDetail() {
       {p.status !== "approved" && <div className="alert" style={{ marginBottom: 12 }}>This listing is <b>{p.status}</b> and only visible to you.</div>}
       <div className="two">
         <div>
+          <Gallery plot={p} />
           <h1>{p.title}</h1>
           <p className="muted">{p.type} plot · {p.facing} facing · {p.village}{p.landmark ? ` · ${p.landmark}` : ""}</p>
           <div className="panel" style={{ marginBottom: 16 }}>
@@ -35,10 +79,18 @@ export default function PlotDetail() {
               <dt>Facing</dt><dd>{p.facing}</dd>
               <dt>Posted</dt><dd>{new Date(p.createdAt).toLocaleDateString()}</dd>
             </dl>
+            <SizeUnits sqYd={p.sizeSqYd} />
+            <div className="hint">
+              <Link className="btn alt sm" to={`/tools?tab=stamp&${costQs}`}>Stamp duty estimate</Link>
+              <Link className="btn alt sm" to={`/tools?tab=emi&${costQs}`}>Loan EMI</Link>
+              <Link className="btn alt sm" to={`/tools?tab=units&size=${p.sizeSqYd}`}>Convert units</Link>
+            </div>
           </div>
           {p.description && <p>{p.description}</p>}
+          <Trust plot={p} />
+          {user?.role === "admin" && <VerifyPanel key={p.id + String(p.verifiedOwner) + p.verifiedApproval} plot={p} onSaved={reload} />}
           {p.lat != null && p.lng != null && (<>
-            <h2>Location</h2>
+            <h2 style={{ marginTop: 24 }}>Location</h2>
             <MapView plots={[p]} height={300} />
             <p className="muted">Map pin is indicative. Contact us for the exact boundary.</p>
           </>)}

@@ -32,6 +32,8 @@ Other scripts: `npm test` (API tests), `npm run typecheck`, `npm run build` (web
 | `/locations/:village` | Location page with stats and budget quick-picks |
 | `/map` | Map search with filters and "search as I move" |
 | `/plot-code` | Plot code lookup with area price context |
+| `/tools` | Buyer tools: land unit converter (gajam, cents, guntas, acres), stamp duty estimate, loan EMI |
+| `/saved` | Saved plots and saved searches with WhatsApp alerts |
 | `/requirement`, `/contact` | Buyer requirement and contact forms |
 | `/login`, `/register` | Accounts |
 | `/favorites`, `/post`, `/my-listings` | Signed-in: favorites, post and manage listings |
@@ -41,9 +43,17 @@ Other scripts: `npm test` (API tests), `npm run typecheck`, `npm run build` (web
 
 Public: `GET /meta`, `GET /plots` (type, village, facing, minSize, maxSize, maxPrice, q, sort, page, limit, minLat/maxLat/minLng/maxLng), `GET /plots/:id`, `GET /plots/:id/nearby`, `GET /villages/:name`, `GET /plot-code/:code`, `POST /enquiries`, `POST /requirements`, `POST /auth/register`, `POST /auth/login`.
 
+Photos: `GET /photos/:id`, `POST /plots/:id/photos` (raw JPEG/PNG/WebP body, max 8 per plot), `DELETE /plots/:id/photos/:photoId`. Photos are stored in the database; the browser shrinks them before upload.
+
+Saved searches (signed in): `GET|POST /saved-searches`, `POST /saved-searches/:id/seen`, `DELETE /saved-searches/:id`.
+
 Signed in: `GET /auth/me`, `POST|PUT|DELETE /plots`, `GET /my/plots`, `GET /favorites`, `GET /favorites/ids`, `PUT|DELETE /favorites/:id`.
 
-Admin: `GET /admin/stats`, `GET /admin/plots?status=`, `PATCH /admin/plots/:id/status`, `GET /admin/enquiries`, `GET /admin/requirements`.
+Admin: `PATCH /admin/plots/:id/verification`, `GET /admin/alerts`, `PATCH /admin/alerts/:id/sent`, `GET /admin/stats`, `GET /admin/plots?status=`, `PATCH /admin/plots/:id/status`, `GET /admin/enquiries`, `GET /admin/requirements`.
+
+**Verification:** sellers declare an approval (CRDA, DTCP, RERA...) and which documents they hold. Buyers only see "Verified" for items an admin has ticked on the plot page. A seller edit clears approval and document verification.
+
+**WhatsApp alerts:** when a plot is approved, a message is queued for every saved search it matches. Open the admin **WhatsApp alerts** tab to send each one in WhatsApp with the text prefilled. Fully automatic sending needs the WhatsApp Business API, which is not set up.
 
 New listings from regular users start as `pending` and appear publicly only after an admin approves them. Editing a listing sends it back to review.
 

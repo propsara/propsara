@@ -28,8 +28,8 @@ export async function seed(db: Db, cfg: Config): Promise<void> {
   for (const [i, s] of SAMPLE.entries()) {
     const code = `SP-${s[1].slice(0, 3).toUpperCase()}-${String(1000 + i)}`;
     await db.query(
-      `INSERT INTO plots (plot_code, title, village, type, facing, size_sq_yd, price_per_sq_yd, landmark, lat, lng, badge, description, status)
-       VALUES ($11,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Sample listing. Replace with real inventory.','approved')`,
+      `INSERT INTO plots (plot_code, title, village, type, facing, size_sq_yd, price_per_sq_yd, landmark, lat, lng, badge, description, status, approved_at)
+       VALUES ($11,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Sample listing. Replace with real inventory.','approved', now())`,
       [...s, code],
     );
   }

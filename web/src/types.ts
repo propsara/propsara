@@ -1,3 +1,4 @@
+export type DocKey = "ec" | "saleDeed" | "passbook" | "layoutApproval" | "taxReceipt" | "adangal";
 export type Status = "pending" | "approved" | "rejected";
 
 export interface Plot {
@@ -18,13 +19,36 @@ export interface Plot {
   status: Status;
   badge: string;
   createdAt: string;
+  approvedAt: string | null;
+  approvalAuthority: string;
+  approvalNumber: string;
+  docs: Partial<Record<DocKey, boolean>>;
+  verifiedOwner: boolean;
+  verifiedApproval: boolean;
+  verifiedDocs: Partial<Record<DocKey, boolean>>;
+  coverPhotoId: number | null;
+  photoCount: number;
+  photoIds?: number[];
 }
 
 export interface PlotPage { items: Plot[]; total: number; page: number; limit: number }
 export interface Meta { total: number; avgPricePerSqYd: number; villages: { name: string; count: number; avgPricePerSqYd: number }[] }
 export interface User { id: number; name: string; email: string; role: "user" | "admin" }
-export type PlotInput = Pick<Plot, "title" | "plotCode" | "village" | "type" | "facing" | "sizeSqYd" | "pricePerSqYd" | "landmark" | "lat" | "lng" | "description">;
+export type PlotInput = Pick<Plot, "approvalAuthority" | "approvalNumber" | "docs" | "title" | "plotCode" | "village" | "type" | "facing" | "sizeSqYd" | "pricePerSqYd" | "landmark" | "lat" | "lng" | "description">;
 
 export const FACINGS = ["East", "West", "North", "South", "North-East", "North-West", "South-East", "South-West"];
 
 export const inr = (n: number) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : `₹${(n / 1e5).toFixed(1)} L`);
+
+export const APPROVALS = ["", "CRDA", "DTCP", "RERA", "Gram Panchayat", "Other"];
+export const DOC_LABELS: Record<DocKey, string> = {
+  ec: "Encumbrance Certificate (EC)",
+  saleDeed: "Sale / title deed",
+  passbook: "Pattadar passbook / patta",
+  layoutApproval: "Layout / authority approval copy",
+  taxReceipt: "Property tax receipt",
+  adangal: "Adangal / survey record (1-B)",
+};
+export const DOC_KEYS = Object.keys(DOC_LABELS) as DocKey[];
+
+export interface SavedSearch { id: number; name: string; phone: string; newCount: number; query: Record<string, string | number | undefined> }

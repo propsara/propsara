@@ -8,6 +8,7 @@ import { authMiddleware, errorHandler } from "./http.js";
 import { authRouter } from "./auth.js";
 import { plotsRouter } from "./plots.js";
 import { adminRouter, leadsRouter } from "./leads.js";
+import { alertsAdminRouter, savedSearchRouter } from "./alerts.js";
 
 export function createApp(db: Db, cfg: Config) {
   const app = express();
@@ -25,6 +26,8 @@ export function createApp(db: Db, cfg: Config) {
   app.use("/api/auth", authLimiter, authRouter(db, cfg));
   app.use("/api", plotsRouter(db));
   app.use("/api", leadsRouter(db, cfg));
+  app.use("/api/saved-searches", savedSearchRouter(db));
+  app.use("/api/admin/alerts", alertsAdminRouter(db));
   app.use("/api/admin", adminRouter(db));
 
   app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));

@@ -10,7 +10,8 @@ import Location from "./pages/Location";
 import PlotCode from "./pages/PlotCode";
 import Contact from "./pages/Contact";
 import { Login, Register } from "./pages/AuthPages";
-import Favorites from "./pages/Favorites";
+import Saved from "./pages/Saved";
+import Tools from "./pages/Tools";
 import { PostProperty, EditProperty } from "./pages/PostProperty";
 import MyListings from "./pages/MyListings";
 import Admin from "./pages/Admin";
@@ -37,8 +38,9 @@ function Layout() {
         <nav className={"main" + (open ? " open" : "")}>
           <NavLink to="/buy">Buy</NavLink>
           <NavLink to="/plot-code">Plot Code</NavLink>
+          <NavLink to="/tools">Tools</NavLink>
           <NavLink to="/contact">Contact</NavLink>
-          {user && <NavLink to="/favorites">Favorites ({favs.size})</NavLink>}
+          {user && <NavLink to="/saved">Saved ({favs.size})</NavLink>}
           {user?.role === "admin" && <NavLink to="/admin">Admin</NavLink>}
           {user ? (<><NavLink to="/my-listings">My listings</NavLink><button className="link" onClick={logout}>Sign out</button></>)
             : (<Link className="btn alt sm" to="/login">Sign in / Sign up</Link>)}
@@ -57,7 +59,7 @@ function Layout() {
             <li><Link to="/plot-code">Plot code lookup</Link></li><li><Link to="/contact?topic=plot">Buyer requirement</Link></li></ul></div>
           <div><h4>Account</h4><ul>
             <li><Link to="/post">Post property</Link></li><li><Link to="/my-listings">My listings</Link></li>
-            <li><Link to="/favorites">Favorites</Link></li><li><Link to="/login">Sign in</Link></li></ul></div>
+            <li><Link to="/saved">Saved plots &amp; alerts</Link></li><li><Link to="/tools">Buyer tools</Link></li><li><Link to="/login">Sign in</Link></li></ul></div>
           <div><h4>Contact</h4><ul>
             <li><a href={`tel:${SITE.phone}`}>{SITE.phone}</a></li>
             <li><a href={waLink("Hi SaraProps")} target="_blank" rel="noopener noreferrer">WhatsApp us</a></li>
@@ -84,7 +86,9 @@ export default function App() {
         <Route path="contact" element={<Contact />} />
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />
-        <Route path="favorites" element={<Guard><Favorites /></Guard>} />
+        <Route path="saved" element={<Guard><Saved /></Guard>} />
+        <Route path="favorites" element={<Navigate to="/saved" replace />} />
+        <Route path="tools" element={<Tools />} />
         <Route path="post" element={<Guard><PostProperty /></Guard>} />
         <Route path="my-listings" element={<Guard><MyListings /></Guard>} />
         <Route path="my-listings/:id/edit" element={<Guard><EditProperty /></Guard>} />

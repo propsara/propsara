@@ -1,12 +1,56 @@
-import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useState, type FormEvent } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { api, errorText } from "../api";
+import { useAuth } from "../auth";
 import { useGet } from "../api";
 import { Loading, Pager, PlotGrid } from "../components/bits";
 import MapView, { type Bounds } from "../components/MapView";
 import PlotCard from "../components/PlotCard";
 import { FACINGS, type Meta, type PlotPage } from "../types";
+import { describeQuery } from "./Saved";
 
+const SAVE_KEYS = ["type", "village", "facing", "minSize", "maxSize", "maxPrice", "q"] as const;
 const KEYS = ["type", "village", "facing", "minSize", "maxSize", "maxPrice", "q", "sort"] as const;
+
+function SaveSearch({ filters }: { filters: Record<string, string> }) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const loc = useLocation();
+  const [open, setOpen] = useState(false);
+  const [phone, setPhone] = useState(() => { try { return localStorage.getItem("sp_phone") ?? ""; } catch { return ""; } });
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const defaultName = describeQuery(filters).slice(0, 80);
+
+  if (!open) {
+    return <>
+      {msg?.ok && <div className="alert ok" role="status" style={{ marginBottom: 8 }}>{msg.text} <Link to="/saved?tab=searches">Manage alerts</Link></div>}
+      <button type="button" className="btn alt sm" onClick={() => (user ? setOpen(true) : navigate("/login", { state: { from: loc.pathname + loc.search } }))}>🔔 Get alerts for this search</button>
+    </>;
+  }
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget);
+    setBusy(true); setMsg(null);
+    try {
+      await api("POST", "/saved-searches", { name: String(fd.get("name")), phone, query: filters });
+      try { localStorage.setItem("sp_phone", phone); } catch { /* optional */ }
+      setMsg({ ok: true, text: "Saved. We will message you on WhatsApp when a matching plot is listed." }); setOpen(false);
+    } catch (x) { setMsg({ ok: false, text: errorText(x) }); }
+    setBusy(false);
+  }
+  return (
+    <form className="panel" onSubmit={save} style={{ marginTop: 12, display: "grid", gap: 10 }}>
+      <div className="filters">
+        <div><label htmlFor="ss-name">Name</label><input id="ss-name" name="name" required minLength={2} maxLength={80} defaultValue={defaultName} /></div>
+        <div><label htmlFor="ss-phone">WhatsApp number</label><input id="ss-phone" required inputMode="tel" placeholder="98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
+      </div>
+      {msg && !msg.ok && <div className="alert" role="alert">{msg.text}</div>}
+      <div style={{ display: "flex", gap: 8 }}><button className="btn sm" disabled={busy}>{busy ? "Saving…" : "Save search"}</button>
+        <button type="button" className="btn alt sm" onClick={() => setOpen(false)}>Cancel</button></div>
+    </form>
+  );
+}
 
 export default function Buy() {
   const [sp, setSp] = useSearchParams();
@@ -61,6 +105,10 @@ export default function Buy() {
         <div><label htmlFor="b-sort">Sort</label><select id="b-sort" value={val("sort")} onChange={(e) => set("sort", e.target.value)}>
           <option value="">Newest</option><option value="lo">Price: low to high</option><option value="hi">Price: high to low</option></select></div>
         <button className="btn alt" onClick={() => setSp(view === "map" ? { view: "map" } : {})}>Clear</button>
+      </div>
+
+      <div style={{ marginBottom: 16 }}>
+        <SaveSearch filters={Object.fromEntries(SAVE_KEYS.filter((k) => sp.get(k)).map((k) => [k, sp.get(k)!]))} />
       </div>
 
       {!data ? <Loading error={error} /> : view === "list" ? (<>

@@ -56,7 +56,41 @@ CREATE TABLE IF NOT EXISTS plots (
   badge TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE plots ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+ALTER TABLE plots ADD COLUMN IF NOT EXISTS approval_authority TEXT NOT NULL DEFAULT '';
+ALTER TABLE plots ADD COLUMN IF NOT EXISTS approval_number TEXT NOT NULL DEFAULT '';
+ALTER TABLE plots ADD COLUMN IF NOT EXISTS docs JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE plots ADD COLUMN IF NOT EXISTS verified_owner BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE plots ADD COLUMN IF NOT EXISTS verified_approval BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE plots ADD COLUMN IF NOT EXISTS verified_docs JSONB NOT NULL DEFAULT '{}';
+UPDATE plots SET approved_at = created_at WHERE status = 'approved' AND approved_at IS NULL;
 CREATE INDEX IF NOT EXISTS plots_status_idx ON plots(status, created_at DESC);
+CREATE TABLE IF NOT EXISTS plot_photos (
+  id SERIAL PRIMARY KEY,
+  plot_id INT NOT NULL REFERENCES plots(id) ON DELETE CASCADE,
+  content_type TEXT NOT NULL,
+  data BYTEA NOT NULL,
+  position INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS plot_photos_plot_idx ON plot_photos(plot_id, position);
+CREATE TABLE IF NOT EXISTS saved_searches (
+  id SERIAL PRIMARY KEY,
+  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  query JSONB NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_checked_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS search_alerts (
+  id SERIAL PRIMARY KEY,
+  saved_search_id INT NOT NULL REFERENCES saved_searches(id) ON DELETE CASCADE,
+  plot_id INT NOT NULL REFERENCES plots(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  sent_at TIMESTAMPTZ,
+  UNIQUE (saved_search_id, plot_id)
+);
 CREATE TABLE IF NOT EXISTS favorites (
   user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   plot_id INT NOT NULL REFERENCES plots(id) ON DELETE CASCADE,
