@@ -4,6 +4,8 @@ import { z } from "zod";
 import type { Db } from "./db.js";
 import { HttpError, parseId, requireAuth } from "./http.js";
 import { queueAlerts } from "./alerts.js";
+import { warmApcrda } from "./apcrda.js";
+import type { Config } from "./config.js";
 import { FACINGS, TYPES, buildWhere, filterFields } from "./filters.js";
 
 export const APPROVALS = ["", "CRDA", "DTCP", "RERA", "Gram Panchayat", "Other"] as const;
@@ -89,7 +91,7 @@ function sniffImage(b: Buffer): "image/jpeg" | "image/png" | "image/webp" | null
   return null;
 }
 
-export function plotsRouter(db: Db) {
+export function plotsRouter(db: Db, cfg: Config) {
   const r = Router();
 
   async function ownedPlot(req: express.Request, id: number) {
@@ -184,7 +186,10 @@ export function plotsRouter(db: Db) {
        VALUES ($1,$13,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, CASE WHEN $12 = 'approved' THEN now() END, $14,$15,$16::jsonb) RETURNING ${COLS}`,
       [req.user!.id, d.title, d.village, d.type, d.facing, d.sizeSqYd, d.pricePerSqYd, d.landmark, d.lat, d.lng, d.description,
         admin ? "approved" : "pending", d.plotCode, d.approvalAuthority, d.approvalNumber, JSON.stringify(cleanDocs(d.docs))]);
-    if (admin) await queueAlerts(db, rows[0].id);
+    if (admin) {
+      await queueAlerts(db, rows[0].id);
+      await warmApcrda(db, cfg, rows[0].plot_code); // ready before the first visitor arrives
+    }
     res.status(201).json(toPlot(rows[0]));
   });
 

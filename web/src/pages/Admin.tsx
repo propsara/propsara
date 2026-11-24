@@ -4,7 +4,7 @@ import { api, errorText, useGet } from "../api";
 import { Loading } from "../components/bits";
 import { inr, type Plot, type Status } from "../types";
 
-interface Stats { pending: number; approved: number; users: number; enquiries: number; requirements: number; alerts: number }
+interface Stats { pending: number; approved: number; users: number; enquiries: number; requirements: number; alerts: number; apcrdaPictures: number; apcrdaMegabytes: number }
 interface AlertRow { id: number; searchName: string; phone: string; userName: string; plot: { id: number; title: string; village: string; sizeSqYd: number; totalPrice: number } }
 interface Enquiry { id: number; plotId: number | null; plotTitle: string | null; name: string; phone: string; message: string; createdAt: string }
 interface Req { id: number; name: string; phone: string; email: string; requirement: string; budgetMax: number | null; createdAt: string }
@@ -39,6 +39,7 @@ export default function Admin() {
   return (
     <section><div className="wrap">
       <h1>Admin</h1>
+      {stats.data && stats.data.apcrdaPictures > 0 && <p className="muted">APCRDA pictures stored: {stats.data.apcrdaPictures} ({stats.data.apcrdaMegabytes} MB). Old ones are removed automatically.</p>}
       <div className="tabs">{tabs.map(([k, l]) => <button key={k} className={"chip" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{l}</button>)}</div>
       {err && <div className="alert">{err}</div>}
 

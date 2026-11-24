@@ -4,7 +4,8 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { openDb, migrate, type Db } from "./db.js";
 import { createApp } from "./app.js";
-import { distanceToPolygonM, snapshotFrame } from "./apcrda.js";
+import { distanceToPolygonM, snapshotFrame, warmApcrda } from "./apcrda.js";
+import { seed } from "./seed.js";
 import type { Config } from "./config.js";
 
 // A fake of APCRDA's ArcGIS service. Never talks to the real one.
@@ -25,7 +26,7 @@ let upstream: Server, upstreamHits = 0, exportHits = 0, contextHits = 0, plotQue
 let app: Server, base: string, db: Db;
 const cfg: Config = {
   port: 0, pgliteDir: "", jwtSecret: "t", corsOrigin: "http://localhost", rateLimit: false, seedSamples: false,
-  apcrdaLookup: true, apcrdaBase: "",
+  apcrdaLookup: true, apcrdaBase: "", adminEmail: "admin@test.local", adminPassword: "admin-pass-123",
 };
 
 before(async () => {
@@ -196,4 +197,92 @@ test("is off unless enabled", async () => {
   assert.equal((await fetch(`http://localhost:${port}/api/apcrda/13-535-2974-11-C18`)).status, 503);
   assert.equal((await fetch(`http://localhost:${port}/api/apcrda/13-535-2974-11-C18/snapshot`)).status, 503);
   off.close();
+});
+
+// ---- Retention: prefetch on approval, keep older copies, prune, refresh ----
+async function freshApp(c: Config = cfg) {
+  const d = await openDb(undefined, undefined);
+  await migrate(d);
+  await seed(d, c);
+  const srv = createApp(d, c).listen(0);
+  const url = `http://localhost:${(srv.address() as AddressInfo).port}/api`;
+  const call = async (method: string, path: string, body?: unknown, token?: string) => {
+    const r = await fetch(url + path, {
+      method, headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const t = await r.text();
+    return { status: r.status, body: t ? JSON.parse(t) : null };
+  };
+  return { d, srv, url, call, close: async () => { srv.close(); await d.close(); } };
+}
+const plotBody = { title: "Warm plot", village: "Thullur", type: "Commercial", facing: "East", sizeSqYd: 1000, pricePerSqYd: 40000, plotCode: "13-535-2974-11-C18" };
+const rows = async (d: Db, sql: string) => (await d.query<{ n: number }>(sql)).rows[0].n;
+
+test("approving a listing fetches its APCRDA details and pictures ahead of time", async () => {
+  const x = await freshApp();
+  const admin = (await x.call("POST", "/auth/login", { email: cfg.adminEmail, password: cfg.adminPassword })).body.token;
+
+  // Admin-posted listings are approved at once, so the details and all three pictures are fetched then.
+  const exp0 = exportHits;
+  assert.equal((await x.call("POST", "/plots", plotBody, admin)).status, 201);
+  assert.equal(exportHits, exp0 + 3);
+  assert.equal(await rows(x.d, "SELECT count(*)::int AS n FROM apcrda_snapshots WHERE code LIKE '13-535-2974-11-C18%'"), 3);
+  assert.equal(await rows(x.d, "SELECT count(*)::int AS n FROM apcrda_cache"), 1);
+
+  const hits = upstreamHits;
+  for (const z of ["near", "medium", "far"]) assert.equal((await fetch(`${x.url}/apcrda/13-535-2974-11-C18/snapshot?zoom=${z}`)).status, 200);
+  assert.equal((await x.call("GET", "/apcrda/13-535-2974-11-C18")).status, 200);
+  assert.equal(upstreamHits, hits, "visitors are served from storage, APCRDA is not called");
+
+  // A user's listing stays pending (nothing fetched) until an admin approves it.
+  await x.d.query("DELETE FROM apcrda_snapshots"); await x.d.query("DELETE FROM apcrda_cache");
+  const user = (await x.call("POST", "/auth/register", { name: "Uma", email: "uma@test.local", password: "password123" })).body.token;
+  const mine = (await x.call("POST", "/plots", { ...plotBody, title: "Pending plot" }, user)).body;
+  assert.equal(exportHits, exp0 + 3);
+  await x.call("PATCH", `/admin/plots/${mine.id}/status`, { status: "approved" }, admin);
+  assert.equal(exportHits, exp0 + 6, "approval fetches the pictures");
+
+  // Admin refresh: only admins, needs a code, and fetches everything again.
+  assert.equal((await x.call("POST", `/admin/plots/${mine.id}/apcrda-refresh`, undefined, user)).status, 403);
+  assert.equal((await x.call("POST", `/admin/plots/${mine.id}/apcrda-refresh`, undefined, admin)).status, 204);
+  assert.equal(exportHits, exp0 + 9);
+  const noCode = (await x.call("POST", "/plots", { ...plotBody, plotCode: "", title: "No code" }, admin)).body;
+  assert.equal((await x.call("POST", `/admin/plots/${noCode.id}/apcrda-refresh`, undefined, admin)).status, 400);
+
+  const stats = (await x.call("GET", "/admin/stats", undefined, admin)).body;
+  assert.equal(stats.apcrdaPictures, 3);
+  assert.ok(stats.apcrdaMegabytes >= 0);
+  await x.close();
+});
+
+test("keeps serving older copies when APCRDA is down, and prunes very old ones", async () => {
+  const x = await freshApp();
+  const code = "13-535-2974-11-C18";
+  assert.equal((await fetch(`${x.url}/apcrda/${code}`)).status, 200);
+  const good = Buffer.from(await (await fetch(`${x.url}/apcrda/${code}/snapshot`)).arrayBuffer());
+
+  // Both copies are past their fresh period, and APCRDA is unreachable.
+  await x.d.query("UPDATE apcrda_cache SET fetched_at = now() - interval '20 days'");
+  await x.d.query("UPDATE apcrda_snapshots SET fetched_at = now() - interval '60 days'");
+  const downCfg = { ...cfg, apcrdaBase: "http://localhost:1/MapServer/7" };
+  const down = createApp(x.d, downCfg).listen(0);
+  const dUrl = `http://localhost:${(down.address() as AddressInfo).port}/api`;
+  const plot = await (await fetch(`${dUrl}/apcrda/${code}`)).json();
+  assert.equal(plot.stale, true);
+  assert.equal(plot.plot.plotCode, code);
+  const old = await fetch(`${dUrl}/apcrda/${code}/snapshot`);
+  assert.equal(old.status, 200);
+  assert.deepEqual(Buffer.from(await old.arrayBuffer()), good);
+  // With no stored copy there is nothing to fall back on.
+  assert.equal((await fetch(`${dUrl}/apcrda/13-535-2974-12-C18`)).status, 504);
+
+  // Very old copies are deleted.
+  await x.d.query("UPDATE apcrda_cache SET fetched_at = now() - interval '100 days'");
+  await x.d.query("UPDATE apcrda_snapshots SET fetched_at = now() - interval '200 days'");
+  await warmApcrda(x.d, downCfg, "13-999-9999-99-Z99");
+  assert.equal(await rows(x.d, "SELECT count(*)::int AS n FROM apcrda_cache"), 0);
+  assert.equal(await rows(x.d, "SELECT count(*)::int AS n FROM apcrda_snapshots"), 0);
+  down.close();
+  await x.close();
 });

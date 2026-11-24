@@ -21,8 +21,12 @@ const LAYER_ALLOCATED = 0, LAYER_ROADS = 2, LAYER_BURIAL = 3, LAYER_WATER = 4;
 const CACHE_VERSION = 4;
 /** Bump when the wider picture frames change, so older cached pictures are not reused. */
 const WIDE_FRAME_VERSION = 2;
-const CACHE_HOURS = 24;
-const SNAPSHOT_DAYS = 7;
+/** How long a stored copy counts as fresh. After that we refetch, but keep serving the old copy if APCRDA is down. */
+const PLOT_FRESH_DAYS = 7;
+const SNAPSHOT_FRESH_DAYS = 30;
+/** Copies nobody has refreshed for this long are deleted, so storage stays bounded. */
+const PLOT_KEEP_DAYS = 90;
+const SNAPSHOT_KEEP_DAYS = 180;
 const TIMEOUT_MS = 8000;
 const SNAP_W = 800, SNAP_H = 600;
 
@@ -307,16 +311,106 @@ export async function fetchSnapshot(base: string, bbox: [number, number, number,
   return buf;
 }
 
+type Gate = () => Promise<void>;
+const noGate: Gate = async () => {};
+const isNotFound = (e: unknown) => e instanceof HttpError && e.status === 404;
+const snapshotKey = (code: string, zoom: Zoom) => (zoom === "near" ? code : `${code}|${zoom}|w${WIDE_FRAME_VERSION}`); // close views keep the original key
+
+/** The plot's details: from our stored copy when fresh, otherwise from APCRDA (and stored). */
+export async function loadPlot(db: Db, cfg: Config, code: string, gate: Gate = noGate) {
+  const row = (await db.query(
+    `SELECT data, fetched_at, fetched_at > now() - interval '${PLOT_FRESH_DAYS} days' AS fresh FROM apcrda_cache WHERE code = $1`, [code])).rows[0];
+  const usable = row?.data?.v === CACHE_VERSION;
+  if (usable && row.fresh) return { plot: row.data as ApcrdaPlot, fetchedAt: row.fetched_at as string, cached: true, stale: false };
+  try {
+    await gate();
+    const plot = await fetchPlot(cfg.apcrdaBase, code);
+    await db.query(
+      `INSERT INTO apcrda_cache (code, data, fetched_at) VALUES ($1, $2::jsonb, now())
+       ON CONFLICT (code) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`, [code, JSON.stringify(plot)]);
+    return { plot, fetchedAt: new Date().toISOString(), cached: false, stale: false };
+  } catch (e) {
+    // APCRDA is down or we are rate limited: an older copy is better than an error. "Not found" is a real answer.
+    if (usable && !isNotFound(e)) return { plot: row.data as ApcrdaPlot, fetchedAt: row.fetched_at as string, cached: true, stale: true };
+    throw e;
+  }
+}
+
+/** One plan-view picture: from our stored copy when fresh, otherwise from APCRDA (and stored). */
+export async function loadSnapshot(db: Db, cfg: Config, code: string, zoom: Zoom, gate: Gate = noGate): Promise<Buffer> {
+  const key = snapshotKey(code, zoom);
+  const row = (await db.query(
+    `SELECT png, octet_length(png) AS len, fetched_at > now() - interval '${SNAPSHOT_FRESH_DAYS} days' AS fresh,
+            fetched_at > now() - interval '1 day' AS recent FROM apcrda_snapshots WHERE code = $1`, [key])).rows[0];
+  // An empty picture is a remembered "not found" (kept for a day) so unknown codes don't keep hitting APCRDA.
+  if (row && row.len === 0 && row.recent) throw new HttpError(404, "No plot found with that code in APCRDA records");
+  if (row && row.len > 0 && row.fresh) return Buffer.from(row.png);
+
+  const save = (png: Buffer) => db.query(
+    `INSERT INTO apcrda_snapshots (code, png, fetched_at) VALUES ($1, $2, now())
+     ON CONFLICT (code) DO UPDATE SET png = EXCLUDED.png, fetched_at = now()`, [key, png]);
+  try {
+    await gate();
+    // The outline comes from our stored plot record if we have one; otherwise one small request for just the outline.
+    const stored = (await db.query("SELECT data FROM apcrda_cache WHERE code = $1", [code])).rows[0];
+    let boundary: [number, number][];
+    try { boundary = stored?.data?.boundary ?? (await fetchBoundary(cfg.apcrdaBase, code)); }
+    catch (e) { if (isNotFound(e)) await save(Buffer.alloc(0)); throw e; }
+    const frame = snapshotFrame(boundary, zoom);
+    if (!frame) throw new HttpError(404, "No map picture available for this plot");
+    const png = await fetchSnapshot(cfg.apcrdaBase, frame.bbox);
+    await save(png);
+    return png;
+  } catch (e) {
+    if (row && row.len > 0 && !isNotFound(e)) return Buffer.from(row.png); // keep showing the older picture
+    throw e;
+  }
+}
+
+/** Deletes copies nobody has refreshed for months. */
+export async function pruneApcrda(db: Db): Promise<void> {
+  await db.query(`DELETE FROM apcrda_snapshots WHERE fetched_at < now() - interval '${SNAPSHOT_KEEP_DAYS} days'`);
+  await db.query(`DELETE FROM apcrda_cache WHERE fetched_at < now() - interval '${PLOT_KEEP_DAYS} days'`);
+}
+
+/**
+ * Fetches a plot's details and all three pictures ahead of time, so the first visitor never waits.
+ * Best effort: failures are ignored and the budget stops it from holding up the caller.
+ */
+export async function warmApcrda(db: Db, cfg: Config, rawCode: string, budgetMs = 15000): Promise<void> {
+  if (!cfg.apcrdaLookup || !rawCode) return;
+  let code: string;
+  try { code = normalizeCode(rawCode); } catch { return; }
+  const work = (async () => {
+    try {
+      await loadPlot(db, cfg, code);
+      for (const zoom of ZOOMS) await loadSnapshot(db, cfg, code, zoom);
+    } catch { /* best effort: the pictures load on demand instead */ }
+    try { await pruneApcrda(db); } catch { /* housekeeping only */ }
+  })();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([work, new Promise<void>((ok) => { timer = setTimeout(ok, budgetMs); })]);
+  clearTimeout(timer);
+}
+
+/** Forgets what we stored for a plot and fetches it again (for when APCRDA has changed its records). */
+export async function refreshApcrda(db: Db, cfg: Config, rawCode: string): Promise<void> {
+  const code = normalizeCode(rawCode);
+  await db.query("DELETE FROM apcrda_snapshots WHERE code = $1 OR code LIKE $2", [code, `${code}|%`]);
+  await db.query("DELETE FROM apcrda_cache WHERE code = $1", [code]);
+  await warmApcrda(db, cfg, code, 25000);
+}
+
 export function apcrdaRouter(db: Db, cfg: Config) {
   const r = Router();
-  // Only requests that actually call APCRDA are limited; anything served from our cache is free.
+  // Only requests that actually call APCRDA are limited; anything served from our stored copies is free.
   const limiter = cfg.rateLimit
     ? rateLimit({
       windowMs: 60 * 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false,
       handler: (_req, _res, next) => next(new HttpError(429, "Too many lookups. Please try again later.")),
     })
     : (_q: unknown, _s: unknown, n: () => void) => n();
-  const throttle = (req: Request, res: Response) =>
+  const throttle = (req: Request, res: Response): Gate => () =>
     new Promise<void>((ok, fail) => (limiter as (q: Request, s: Response, n: (e?: unknown) => void) => void)(req, res, (e) => (e ? fail(e) : ok())));
 
   // The map service URL is public; the browser uses it to draw the LPS plot layer.
@@ -325,63 +419,20 @@ export function apcrdaRouter(db: Db, cfg: Config) {
     enabled: cfg.apcrdaLookup,
     ...(layer && { mapService: layer[1], layerId: Number(layer[2]) }),
   }));
-
-  const freshPlot = async (code: string) => (await db.query(
-    `SELECT data, fetched_at FROM apcrda_cache WHERE code = $1 AND fetched_at > now() - interval '${CACHE_HOURS} hours'`, [code])).rows[0];
-
-  async function getPlot(req: Request, res: Response, code: string) {
-    const hit = await freshPlot(code);
-    if (hit && hit.data?.v === CACHE_VERSION) return { plot: hit.data as ApcrdaPlot, fetchedAt: hit.fetched_at as string, cached: true };
-    await throttle(req, res);
-    const plot = await fetchPlot(cfg.apcrdaBase, code);
-    await db.query(
-      `INSERT INTO apcrda_cache (code, data, fetched_at) VALUES ($1, $2::jsonb, now())
-       ON CONFLICT (code) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`, [code, JSON.stringify(plot)]);
-    return { plot, fetchedAt: new Date().toISOString(), cached: false };
-  }
   const enabled = () => { if (!cfg.apcrdaLookup) throw new HttpError(503, "APCRDA plot lookup is not enabled"); };
 
   r.get("/:code/snapshot", async (req, res) => {
     enabled();
     const code = normalizeCode(String(req.params.code));
     const zoom = z.enum(ZOOMS).default("near").parse(req.query.zoom);
-    const key = zoom === "near" ? code : `${code}|${zoom}|w${WIDE_FRAME_VERSION}`; // close views keep the original cache key
-    const send = (png: Buffer | Uint8Array) => {
-      res.set({ "content-type": "image/png", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" });
-      res.send(Buffer.from(png));
-    };
-
-    // An empty picture is a remembered "not found" (kept for a day) so bad codes don't keep hitting APCRDA.
-    const hit = (await db.query(
-      `SELECT png FROM apcrda_snapshots WHERE code = $1 AND fetched_at > now() - interval '${SNAPSHOT_DAYS} days'
-         AND (octet_length(png) > 0 OR fetched_at > now() - interval '1 day')`, [key])).rows[0];
-    if (hit) {
-      if (hit.png.length === 0) throw new HttpError(404, "No plot found with that code in APCRDA records");
-      return void send(hit.png);
-    }
-
-    await throttle(req, res);
-    const save = (png: Buffer) => db.query(
-      `INSERT INTO apcrda_snapshots (code, png, fetched_at) VALUES ($1, $2, now())
-       ON CONFLICT (code) DO UPDATE SET png = EXCLUDED.png, fetched_at = now()`, [key, png]);
-    // Use the full record if we already have it; otherwise ask only for the outline.
-    const cached = await freshPlot(code);
-    let boundary: [number, number][];
-    try { boundary = cached?.data?.boundary ?? (await fetchBoundary(cfg.apcrdaBase, code)); }
-    catch (e) {
-      if (e instanceof HttpError && e.status === 404) await save(Buffer.alloc(0));
-      throw e;
-    }
-    const frame = snapshotFrame(boundary, zoom);
-    if (!frame) throw new HttpError(404, "No map picture available for this plot");
-    const png = await fetchSnapshot(cfg.apcrdaBase, frame.bbox);
-    await save(png);
-    send(png);
+    const png = await loadSnapshot(db, cfg, code, zoom, throttle(req, res));
+    res.set({ "content-type": "image/png", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" });
+    res.send(png);
   });
 
   r.get("/:code", async (req, res) => {
     enabled();
-    res.json(await getPlot(req, res, normalizeCode(String(req.params.code))));
+    res.json(await loadPlot(db, cfg, normalizeCode(String(req.params.code)), throttle(req, res)));
   });
 
   return r;

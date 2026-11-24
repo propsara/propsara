@@ -47,6 +47,14 @@ function VerifyPanel({ plot, onSaved }: { plot: Plot; onSaved: () => void }) {
   const [approval, setApproval] = useState(plot.verifiedApproval);
   const [docs, setDocs] = useState<Partial<Record<DocKey, boolean>>>(plot.verifiedDocs);
   const [msg, setMsg] = useState("");
+  const apcrdaOn = useApcrdaEnabled();
+  const [refreshing, setRefreshing] = useState(false);
+  async function refreshApcrda() {
+    setRefreshing(true); setMsg("");
+    try { await api("POST", `/admin/plots/${plot.id}/apcrda-refresh`); setMsg("APCRDA data refreshed"); onSaved(); }
+    catch (e) { setMsg(errorText(e)); }
+    setRefreshing(false);
+  }
   async function save() {
     try {
       await api("PATCH", `/admin/plots/${plot.id}/verification`, { verifiedOwner: owner, verifiedApproval: approval, verifiedDocs: docs });
@@ -61,7 +69,11 @@ function VerifyPanel({ plot, onSaved }: { plot: Plot; onSaved: () => void }) {
       <label className="checkrow"><input type="checkbox" checked={approval} onChange={(e) => setApproval(e.target.checked)} /> Approval verified ({plot.approvalAuthority || "none declared"}{plot.approvalNumber ? ` ${plot.approvalNumber}` : ""})</label>
       {DOC_KEYS.map((k) => (
         <label key={k} className="checkrow"><input type="checkbox" checked={!!docs[k]} onChange={(e) => setDocs({ ...docs, [k]: e.target.checked })} /> {DOC_LABELS[k]} verified</label>))}
-      <button className="btn sm" onClick={save}>Save verification</button> {msg && <span className="muted">{msg}</span>}
+      <div className="hint">
+        <button className="btn sm" onClick={save}>Save verification</button>
+        {apcrdaOn && plot.plotCode && <button className="btn alt sm" onClick={refreshApcrda} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh APCRDA data"}</button>}
+        {msg && <span className="muted">{msg}</span>}
+      </div>
     </div>
   );
 }

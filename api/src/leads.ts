@@ -6,6 +6,7 @@ import type { Config } from "./config.js";
 import { HttpError, parseId, requireAdmin } from "./http.js";
 import { COLS, DOC_KEYS, cleanDocs, toPlot } from "./plots.js";
 import { queueAlerts } from "./alerts.js";
+import { refreshApcrda, warmApcrda } from "./apcrda.js";
 
 const phone = z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/, "Enter a valid phone number");
 const enquiryInput = z.object({
@@ -49,7 +50,7 @@ export function leadsRouter(db: Db, cfg: Config) {
   return r;
 }
 
-export function adminRouter(db: Db) {
+export function adminRouter(db: Db, cfg: Config) {
   const r = Router();
   r.use(requireAdmin);
 
@@ -62,6 +63,8 @@ export function adminRouter(db: Db) {
       enquiries: await c("SELECT count(*)::int AS n FROM enquiries"),
       requirements: await c("SELECT count(*)::int AS n FROM buyer_requirements"),
       alerts: await c("SELECT count(*)::int AS n FROM search_alerts WHERE sent_at IS NULL"),
+      apcrdaPictures: await c("SELECT count(*)::int AS n FROM apcrda_snapshots WHERE octet_length(png) > 0"),
+      apcrdaMegabytes: Math.round(((await db.query<{ b: number }>("SELECT coalesce(sum(octet_length(png)), 0)::float8 AS b FROM apcrda_snapshots")).rows[0].b / 1e6) * 10) / 10,
     });
   });
 
@@ -82,8 +85,22 @@ export function adminRouter(db: Db) {
       `UPDATE plots SET status = $2, badge = COALESCE($3, badge),
          approved_at = CASE WHEN $2 = 'approved' AND status <> 'approved' THEN now() WHEN $2 <> 'approved' THEN NULL ELSE approved_at END
        WHERE id = $1 RETURNING ${COLS}`, [id, d.status, d.badge ?? null]);
-    if (d.status === "approved" && prev.status !== "approved") await queueAlerts(db, id);
+    if (d.status === "approved" && prev.status !== "approved") {
+      await queueAlerts(db, id);
+      await warmApcrda(db, cfg, rows[0].plot_code); // ready before the first visitor arrives
+    }
     res.json(toPlot(rows[0]));
+  });
+
+  // Forget what is stored for this plot's APCRDA record and fetch it again (use when APCRDA has changed its data).
+  r.post("/plots/:id/apcrda-refresh", async (req, res) => {
+    const id = parseId(req.params.id);
+    const p = (await db.query("SELECT plot_code FROM plots WHERE id = $1", [id])).rows[0];
+    if (!p) throw new HttpError(404, "Plot not found");
+    if (!cfg.apcrdaLookup) throw new HttpError(503, "APCRDA plot lookup is not enabled");
+    if (!p.plot_code) throw new HttpError(400, "This listing has no plot code");
+    await refreshApcrda(db, cfg, p.plot_code);
+    res.status(204).end();
   });
 
   // Verification is only ever set here, by an admin, after checking the seller's claims.
