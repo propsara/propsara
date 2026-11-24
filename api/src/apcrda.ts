@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import type { Db } from "./db.js";
@@ -18,7 +18,7 @@ const OUT_FIELDS = [
 
 /** Other layers of the same service, used for context (none of them hold personal data). */
 const LAYER_ALLOCATED = 0, LAYER_ROADS = 2, LAYER_BURIAL = 3, LAYER_WATER = 4;
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 const CACHE_HOURS = 24;
 const SNAPSHOT_DAYS = 7;
 const TIMEOUT_MS = 8000;
@@ -73,7 +73,8 @@ export interface ApcrdaPlot {
   boundary: [number, number][]; // [lat, lng]
   center: { lat: number; lng: number } | null;
   mapsLink: string | null;
-  snapshot: { path: string; bbox: [number, number, number, number]; width: number; height: number; polygonPx: [number, number][] } | null;
+  /** Close, medium and wide pictures of the area; the plot outline is given in picture pixels. */
+  snapshots: { zoom: Zoom; label: string; path: string; width: number; height: number; polygonPx: [number, number][]; groundWidthM: number }[];
   source: "APCRDA GIS";
 }
 
@@ -81,14 +82,21 @@ export interface ApcrdaPlot {
 const R = 6378137;
 const toMerc = (lat: number, lng: number) => ({ x: (lng * Math.PI * R) / 180, y: Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * R });
 
+export const ZOOMS = ["near", "medium", "far"] as const;
+export type Zoom = (typeof ZOOMS)[number];
+const ZOOM_LABEL: Record<Zoom, string> = { near: "Close", medium: "Medium", far: "Wide" };
+/** Half-width of the picture in metres for the wider views (the close view fits the plot). */
+const ZOOM_HALF_WIDTH_M: Record<Exclude<Zoom, "near">, number> = { medium: 400, far: 1500 };
+
 /** Picture frame (Web Mercator) around a plot, plus the plot outline in picture pixels. */
-export function snapshotFrame(boundary: [number, number][]) {
+export function snapshotFrame(boundary: [number, number][], zoom: Zoom = "near") {
   if (boundary.length < 3) return null;
   const pts = boundary.map(([lat, lng]) => toMerc(lat, lng));
   const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
   const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
   const side = Math.max(maxX - minX, maxY - minY);
-  const hw = Math.min(250, Math.max(70, side * 2.2)); // half width in metres, so small plots still show their surroundings
+  // Close view: small plots still show their surroundings. Wider views use fixed distances.
+  const hw = zoom === "near" ? Math.min(250, Math.max(70, side * 2.2)) : ZOOM_HALF_WIDTH_M[zoom];
   const hh = (hw * SNAP_H) / SNAP_W;
   const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
   const bbox: [number, number, number, number] = [cx - hw, cy - hh, cx + hw, cy + hh];
@@ -96,7 +104,8 @@ export function snapshotFrame(boundary: [number, number][]) {
     Math.round(((p.x - bbox[0]) / (bbox[2] - bbox[0])) * SNAP_W * 10) / 10,
     Math.round(((bbox[3] - p.y) / (bbox[3] - bbox[1])) * SNAP_H * 10) / 10,
   ] as [number, number]);
-  return { bbox, width: SNAP_W, height: SNAP_H, polygonPx };
+  const groundWidthM = Math.round((bbox[2] - bbox[0]) * Math.cos((boundary[0][0] * Math.PI) / 180));
+  return { bbox, width: SNAP_W, height: SNAP_H, polygonPx, groundWidthM };
 }
 
 /** Distance in metres from a point to a polygon (0 if inside). Rings are [lng, lat]. */
@@ -175,12 +184,13 @@ function facingFrom(sides: ApcrdaPlot["roadSides"]): string | null {
   return [...sides].sort((a, b) => (b.widthM ?? 0) - (a.widthM ?? 0))[0].direction;
 }
 
-export async function fetchPlot(base: string, code: string): Promise<ApcrdaPlot> {
+/** One plot from the plot layer, with the given fields and its outline. Throws clear HttpErrors. */
+async function queryPlot(base: string, code: string, outFields: string) {
   const { service, layerId } = layerUrl(base);
   const url = new URL(`${service}/${layerId}/query`);
   // The code is validated to [0-9A-Z-] so it cannot break out of the quoted SQL string.
   url.search = new URLSearchParams({
-    where: `plot_code='${code}'`, outFields: OUT_FIELDS, returnGeometry: "true", outSR: "4326", resultRecordCount: "1", f: "json",
+    where: `plot_code='${code}'`, outFields, returnGeometry: "true", outSR: "4326", resultRecordCount: "1", f: "json",
   }).toString();
 
   let json: unknown;
@@ -193,9 +203,23 @@ export async function fetchPlot(base: string, code: string): Promise<ApcrdaPlot>
   if (!parsed.success || parsed.data.error) throw new HttpError(502, "APCRDA's map service returned an unexpected answer.");
   const f = parsed.data.features?.[0];
   if (!f) throw new HttpError(404, "No plot found with that code in APCRDA records");
+  return f;
+}
+
+/** The service gives [lng, lat]; we use [lat, lng]. */
+const outline = (f: { geometry?: { rings: number[][][] } | null }) => (f.geometry?.rings?.[0] ?? []).map((p) => [p[1], p[0]] as [number, number]);
+
+/** Just the plot outline: one small request, used for thumbnails so they don't trigger the full lookup. */
+export async function fetchBoundary(base: string, code: string): Promise<[number, number][]> {
+  return outline(await queryPlot(base, code, "plot_code"));
+}
+
+export async function fetchPlot(base: string, code: string): Promise<ApcrdaPlot> {
+  const { service } = layerUrl(base);
+  const f = await queryPlot(base, code, OUT_FIELDS);
 
   const a = f.attributes;
-  const boundary = (f.geometry?.rings?.[0] ?? []).map((p) => [p[1], p[0]] as [number, number]); // service gives [lng, lat]
+  const boundary = outline(f);
   const pts = boundary.length > 1 ? boundary.slice(0, -1) : boundary; // the last point repeats the first
   const center = pts.length
     ? { lat: pts.reduce((s, p) => s + p[0], 0) / pts.length, lng: pts.reduce((s, p) => s + p[1], 0) / pts.length }
@@ -225,7 +249,10 @@ export async function fetchPlot(base: string, code: string): Promise<ApcrdaPlot>
     hazards = [...hz(bu, "Burial ground", "descr"), ...hz(wa, "Water body", "remarks")].sort((p, q) => p.distanceM - q.distanceM).slice(0, 5);
   }
 
-  const frame = snapshotFrame(boundary);
+  const snapshots = ZOOMS.flatMap((zoom) => {
+    const fr = snapshotFrame(boundary, zoom);
+    return fr ? [{ zoom, label: ZOOM_LABEL[zoom], path: `/api/apcrda/${a.plot_code}/snapshot?zoom=${zoom}`, width: fr.width, height: fr.height, polygonPx: fr.polygonPx, groundWidthM: fr.groundWidthM }] : [];
+  });
   return {
     v: CACHE_VERSION,
     plotCode: a.plot_code,
@@ -248,7 +275,7 @@ export async function fetchPlot(base: string, code: string): Promise<ApcrdaPlot>
     boundary,
     center,
     mapsLink: center ? `https://www.google.com/maps?q=${center.lat.toFixed(6)},${center.lng.toFixed(6)}` : null,
-    snapshot: frame ? { path: `/api/apcrda/${a.plot_code}/snapshot`, ...frame } : null,
+    snapshots,
     source: "APCRDA GIS",
   };
 }
@@ -280,9 +307,15 @@ export async function fetchSnapshot(base: string, bbox: [number, number, number,
 
 export function apcrdaRouter(db: Db, cfg: Config) {
   const r = Router();
+  // Only requests that actually call APCRDA are limited; anything served from our cache is free.
   const limiter = cfg.rateLimit
-    ? rateLimit({ windowMs: 60 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false })
+    ? rateLimit({
+      windowMs: 60 * 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false,
+      handler: (_req, _res, next) => next(new HttpError(429, "Too many lookups. Please try again later.")),
+    })
     : (_q: unknown, _s: unknown, n: () => void) => n();
+  const throttle = (req: Request, res: Response) =>
+    new Promise<void>((ok, fail) => (limiter as (q: Request, s: Response, n: (e?: unknown) => void) => void)(req, res, (e) => (e ? fail(e) : ok())));
 
   // The map service URL is public; the browser uses it to draw the LPS plot layer.
   const layer = /^(.*)\/(\d+)\/?$/.exec(cfg.apcrdaBase);
@@ -291,10 +324,13 @@ export function apcrdaRouter(db: Db, cfg: Config) {
     ...(layer && { mapService: layer[1], layerId: Number(layer[2]) }),
   }));
 
-  async function getPlot(code: string) {
-    const hit = (await db.query(
-      `SELECT data, fetched_at FROM apcrda_cache WHERE code = $1 AND fetched_at > now() - interval '${CACHE_HOURS} hours'`, [code])).rows[0];
+  const freshPlot = async (code: string) => (await db.query(
+    `SELECT data, fetched_at FROM apcrda_cache WHERE code = $1 AND fetched_at > now() - interval '${CACHE_HOURS} hours'`, [code])).rows[0];
+
+  async function getPlot(req: Request, res: Response, code: string) {
+    const hit = await freshPlot(code);
     if (hit && hit.data?.v === CACHE_VERSION) return { plot: hit.data as ApcrdaPlot, fetchedAt: hit.fetched_at as string, cached: true };
+    await throttle(req, res);
     const plot = await fetchPlot(cfg.apcrdaBase, code);
     await db.query(
       `INSERT INTO apcrda_cache (code, data, fetched_at) VALUES ($1, $2::jsonb, now())
@@ -303,28 +339,47 @@ export function apcrdaRouter(db: Db, cfg: Config) {
   }
   const enabled = () => { if (!cfg.apcrdaLookup) throw new HttpError(503, "APCRDA plot lookup is not enabled"); };
 
-  r.get("/:code/snapshot", limiter, async (req, res) => {
+  r.get("/:code/snapshot", async (req, res) => {
     enabled();
     const code = normalizeCode(String(req.params.code));
+    const zoom = z.enum(ZOOMS).default("near").parse(req.query.zoom);
+    const key = zoom === "near" ? code : `${code}|${zoom}`; // close views keep the original cache key
     const send = (png: Buffer | Uint8Array) => {
       res.set({ "content-type": "image/png", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" });
       res.send(Buffer.from(png));
     };
+
+    // An empty picture is a remembered "not found" (kept for a day) so bad codes don't keep hitting APCRDA.
     const hit = (await db.query(
-      `SELECT png FROM apcrda_snapshots WHERE code = $1 AND fetched_at > now() - interval '${SNAPSHOT_DAYS} days'`, [code])).rows[0];
-    if (hit) return void send(hit.png);
-    const { plot } = await getPlot(code);
-    if (!plot.snapshot) throw new HttpError(404, "No map picture available for this plot");
-    const png = await fetchSnapshot(cfg.apcrdaBase, plot.snapshot.bbox);
-    await db.query(
+      `SELECT png FROM apcrda_snapshots WHERE code = $1 AND fetched_at > now() - interval '${SNAPSHOT_DAYS} days'
+         AND (octet_length(png) > 0 OR fetched_at > now() - interval '1 day')`, [key])).rows[0];
+    if (hit) {
+      if (hit.png.length === 0) throw new HttpError(404, "No plot found with that code in APCRDA records");
+      return void send(hit.png);
+    }
+
+    await throttle(req, res);
+    const save = (png: Buffer) => db.query(
       `INSERT INTO apcrda_snapshots (code, png, fetched_at) VALUES ($1, $2, now())
-       ON CONFLICT (code) DO UPDATE SET png = EXCLUDED.png, fetched_at = now()`, [code, png]);
+       ON CONFLICT (code) DO UPDATE SET png = EXCLUDED.png, fetched_at = now()`, [key, png]);
+    // Use the full record if we already have it; otherwise ask only for the outline.
+    const cached = await freshPlot(code);
+    let boundary: [number, number][];
+    try { boundary = cached?.data?.boundary ?? (await fetchBoundary(cfg.apcrdaBase, code)); }
+    catch (e) {
+      if (e instanceof HttpError && e.status === 404) await save(Buffer.alloc(0));
+      throw e;
+    }
+    const frame = snapshotFrame(boundary, zoom);
+    if (!frame) throw new HttpError(404, "No map picture available for this plot");
+    const png = await fetchSnapshot(cfg.apcrdaBase, frame.bbox);
+    await save(png);
     send(png);
   });
 
-  r.get("/:code", limiter, async (req, res) => {
+  r.get("/:code", async (req, res) => {
     enabled();
-    res.json(await getPlot(normalizeCode(String(req.params.code))));
+    res.json(await getPlot(req, res, normalizeCode(String(req.params.code))));
   });
 
   return r;

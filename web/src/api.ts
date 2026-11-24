@@ -9,6 +9,19 @@ export const setToken = (t: string | null) => {
 // Empty in dev (Vite proxies /api). Set VITE_API_URL to the API origin in production.
 const BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 
+let apcrdaStatus: Promise<boolean> | undefined;
+/** Whether APCRDA lookup is switched on. One request is shared by every component that asks. */
+export function useApcrdaEnabled(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    apcrdaStatus ??= api<{ enabled: boolean }>("GET", "/apcrda/status").then((s) => s.enabled, () => false);
+    let live = true;
+    void apcrdaStatus.then((v) => { if (live) setOn(v); });
+    return () => { live = false; };
+  }, []);
+  return on;
+}
+
 export const apiUrl = (path: string) => `${BASE}${path}`;
 export const photoUrl = (id: number) => `${BASE}/api/photos/${id}`;
 

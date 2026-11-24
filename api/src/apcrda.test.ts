@@ -21,7 +21,7 @@ const REAL_LIKE = {
 const ALLOTMENT = [[80.4560, 16.5033], [80.4565, 16.5033], [80.4565, 16.5036], [80.4560, 16.5036], [80.4560, 16.5033]];
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 7)]);
 
-let upstream: Server, upstreamHits = 0, exportHits = 0, plotQuery: URLSearchParams;
+let upstream: Server, upstreamHits = 0, exportHits = 0, contextHits = 0, plotQuery: URLSearchParams;
 let app: Server, base: string, db: Db;
 const cfg: Config = {
   port: 0, pgliteDir: "", jwtSecret: "t", corsOrigin: "http://localhost", rateLimit: false, seedSamples: false,
@@ -39,6 +39,7 @@ before(async () => {
     }
     res.setHeader("content-type", "application/json");
     const q = u.searchParams;
+    if (/\/[034]\/query$/.test(u.pathname)) contextHits++;
     if (u.pathname.endsWith("/0/query")) {
       return void res.end(JSON.stringify({ features: [
         { attributes: { label: "Test Hospital", type: "Land Allotments" }, geometry: { rings: [ALLOTMENT] } },
@@ -107,8 +108,11 @@ test("looks up a plot by code, never requests personal fields, and caches", asyn
   assert.ok(p.allocations[0].distanceM > 100 && p.allocations[0].distanceM < 180, `distance was ${p.allocations[0].distanceM}`);
   assert.deepEqual(p.hazards, []);
 
-  assert.equal(p.snapshot.path, "/api/apcrda/13-535-2974-11-C18/snapshot");
-  assert.equal(p.snapshot.polygonPx.length, 5);
+  assert.deepEqual(p.snapshots.map((s: any) => s.zoom), ["near", "medium", "far"]);
+  assert.equal(p.snapshots[1].path, "/api/apcrda/13-535-2974-11-C18/snapshot?zoom=medium");
+  assert.ok(p.snapshots[0].groundWidthM < p.snapshots[1].groundWidthM && p.snapshots[1].groundWidthM < p.snapshots[2].groundWidthM);
+  assert.ok(p.snapshots[2].groundWidthM > 2500 && p.snapshots[2].groundWidthM < 3200, `far width ${p.snapshots[2].groundWidthM}`);
+  assert.equal(p.snapshots[0].polygonPx.length, 5);
 
   const before = upstreamHits;
   const again = await get("/apcrda/13-535-2974-11-C18");
@@ -127,7 +131,38 @@ test("serves a cached plan-view snapshot", async () => {
   assert.equal(r2.status, 200);
   await r2.arrayBuffer();
   assert.equal(exportHits, hits0 + 1, "second request comes from the cache");
+  // Wider views are separate pictures with their own cache entries.
+  const medium = await fetch(`${base}/apcrda/13-535-2974-11-C18/snapshot?zoom=medium`);
+  assert.equal(medium.status, 200); await medium.arrayBuffer();
+  assert.equal(exportHits, hits0 + 2);
+  assert.equal((await fetch(`${base}/apcrda/13-535-2974-11-C18/snapshot?zoom=far`)).status, 200);
+  assert.equal(exportHits, hits0 + 3);
+  await (await fetch(`${base}/apcrda/13-535-2974-11-C18/snapshot?zoom=medium`)).arrayBuffer();
+  assert.equal(exportHits, hits0 + 3, "medium view is cached too");
+  assert.equal((await fetch(`${base}/apcrda/13-535-2974-11-C18/snapshot?zoom=huge`)).status, 400);
   assert.equal((await fetch(`${base}/apcrda/99-999-9999-99-X99/snapshot`)).status, 404);
+});
+
+test("thumbnails use a light lookup and remember codes APCRDA doesn't know", async () => {
+  // A fresh database has no cached record, like a first visit.
+  const db2 = await openDb(undefined, undefined);
+  await migrate(db2);
+  const app2 = createApp(db2, cfg).listen(0);
+  const b2 = `http://localhost:${(app2.address() as AddressInfo).port}/api`;
+
+  const ctx0 = contextHits, exp0 = exportHits;
+  const ok = await fetch(`${b2}/apcrda/13-535-2974-11-C18/snapshot?zoom=medium`);
+  assert.equal(ok.status, 200);
+  assert.equal(exportHits, exp0 + 1);
+  assert.equal(contextHits, ctx0, "no nearby-allotment queries just to draw a thumbnail");
+
+  const hits0 = upstreamHits;
+  assert.equal((await fetch(`${b2}/apcrda/99-999-9999-99-X99/snapshot?zoom=medium`)).status, 404);
+  const afterFirst = upstreamHits;
+  assert.ok(afterFirst > hits0);
+  assert.equal((await fetch(`${b2}/apcrda/99-999-9999-99-X99/snapshot?zoom=medium`)).status, 404);
+  assert.equal(upstreamHits, afterFirst, "the second miss is answered from the remembered result");
+  app2.close(); await db2.close();
 });
 
 test("snapshot frame and distance maths", () => {
@@ -136,6 +171,8 @@ test("snapshot frame and distance maths", () => {
   const w = f.bbox[2] - f.bbox[0], h = f.bbox[3] - f.bbox[1];
   assert.ok(Math.abs(w / h - 4 / 3) < 1e-9, "frame keeps the 4:3 picture shape");
   for (const [x, y] of f.polygonPx) assert.ok(x > 0 && x < 800 && y > 0 && y < 600, "plot outline lies inside the picture");
+  const far = snapshotFrame([[16.5033, 80.4545], [16.5033, 80.4547], [16.5036, 80.4547], [16.5036, 80.4545], [16.5033, 80.4545]], "far")!;
+  assert.ok(far.groundWidthM > 2800 && far.groundWidthM < 3100);
   // Inside a polygon is 0; a point ~111 m north of a square's top edge is ~111 m away.
   const sq = [[[0, 0], [0.001, 0], [0.001, 0.001], [0, 0.001], [0, 0]]];
   assert.equal(distanceToPolygonM(0.0005, 0.0005, sq), 0);

@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "react-router-dom";
-import { photoUrl } from "../api";
+import { useState } from "react";
+import { apiUrl, photoUrl, useApcrdaEnabled } from "../api";
 import { useAuth } from "../auth";
 import PlotArt from "./PlotArt";
 import { isVerified } from "./Trust";
@@ -10,10 +11,16 @@ export default function PlotCard({ plot: p, distanceKm }: { plot: Plot; distance
   const { user, favs, toggleFav } = useAuth();
   const navigate = useNavigate();
   const fav = favs.has(p.id);
+  // Thumbnail: APCRDA's medium-zoom plan view when the plot has a code, else the seller's photo, else generated art.
+  const apcrdaOn = useApcrdaEnabled();
+  const [planFailed, setPlanFailed] = useState(false);
+  const plan = apcrdaOn && !planFailed && /^[0-9A-Za-z-]{6,30}$/.test(p.plotCode)
+    ? apiUrl(`/api/apcrda/${encodeURIComponent(p.plotCode)}/snapshot?zoom=medium`) : null;
   return (
     <div className="card">
       <Link to={`/plots/${p.id}`} className="thumb" aria-label={p.title}>
-        {p.coverPhotoId ? <img className="cover" src={photoUrl(p.coverPhotoId)} alt="" loading="lazy" /> : <PlotArt id={p.id} />}
+        {plan ? (<><img className="cover" src={plan} alt="" loading="lazy" onError={() => setPlanFailed(true)} /><span className="ring" aria-hidden="true" /></>)
+          : p.coverPhotoId ? <img className="cover" src={photoUrl(p.coverPhotoId)} alt="" loading="lazy" /> : <PlotArt id={p.id} />}
         {p.badge && <span className="badge">{p.badge}</span>}
         <span className="area">{p.sizeSqYd}<small>sq.yd</small></span>
         <span className="kind">{p.type}</span>
