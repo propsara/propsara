@@ -88,6 +88,11 @@ CREATE TABLE IF NOT EXISTS apcrda_cache (
   data JSONB NOT NULL,
   fetched_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS apcrda_snapshots (
+  code TEXT PRIMARY KEY,
+  png BYTEA NOT NULL,
+  fetched_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS search_alerts (
   id SERIAL PRIMARY KEY,
   saved_search_id INT NOT NULL REFERENCES saved_searches(id) ON DELETE CASCADE,

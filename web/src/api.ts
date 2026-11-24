@@ -9,6 +9,7 @@ export const setToken = (t: string | null) => {
 // Empty in dev (Vite proxies /api). Set VITE_API_URL to the API origin in production.
 const BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 
+export const apiUrl = (path: string) => `${BASE}${path}`;
 export const photoUrl = (id: number) => `${BASE}/api/photos/${id}`;
 
 export async function uploadPhoto(plotId: number, blob: Blob): Promise<number> {

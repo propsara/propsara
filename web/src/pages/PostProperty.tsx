@@ -21,6 +21,7 @@ function PlotForm({ initial, onSave, label, withPhotos }: {
   // Fields filled automatically from APCRDA. A value the seller typed themselves is never overwritten.
   const autoFilled = useRef<Record<string, string>>({});
   const lastLookup = useRef("");
+  const facingTouched = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -46,8 +47,12 @@ function PlotForm({ initial, onSave, label, withPhotos }: {
       if (p.village) setField("village", p.village);
       if (p.allottedSqYd) setField("sizeSqYd", Math.round(p.allottedSqYd));
       if (p.center) { setField("lat", p.center.lat.toFixed(6)); setField("lng", p.center.lng.toFixed(6)); }
+      const facingEl = formRef.current?.elements.namedItem("facing") as HTMLSelectElement | null;
+      if (facingEl && p.suggestedFacing && !facingTouched.current) facingEl.value = p.suggestedFacing;
+      const near = p.allocations.find((a) => a.distanceM <= 1000);
+      if (near) setField("landmark", `Near ${near.name}`);
       if (p.allottedSqYd && p.village) setField("title", `${Math.round(p.allottedSqYd)} sq.yd plot in ${p.village}`);
-      setFetchMsg({ ok: true, text: `Found in APCRDA records: ${p.village ?? "—"} · ${p.allottedSqYd ?? "?"} sq.yd${p.category ? ` · ${p.category}` : ""}. We filled in the village, size and map pin. Please check them before you submit.` });
+      setFetchMsg({ ok: true, text: `Found in APCRDA records: ${p.village ?? "—"} · ${p.allottedSqYd ?? "?"} sq.yd${p.category ? ` · ${p.category}` : ""}. We filled in the village, size, map pin${p.suggestedFacing ? `, facing (${p.suggestedFacing})` : ""} and nearest landmark. Please check them before you submit.` });
     } catch (x) {
       lastLookup.current = ""; // allow trying again
       setFetchMsg({ ok: false, text: errorText(x) });
@@ -92,7 +97,7 @@ function PlotForm({ initial, onSave, label, withPhotos }: {
       <div><label htmlFor="pf-vil">Village / location</label><input id="pf-vil" name="village" required minLength={2} maxLength={60} defaultValue={initial?.village} /></div>
       <div className="filters">
         <div><label htmlFor="pf-type">Type</label><select id="pf-type" name="type" defaultValue={initial?.type ?? "Residential"}><option>Residential</option><option>Commercial</option></select></div>
-        <div><label htmlFor="pf-face">Facing</label><select id="pf-face" name="facing" defaultValue={initial?.facing ?? "East"}>{FACINGS.map((f) => <option key={f}>{f}</option>)}</select></div>
+        <div><label htmlFor="pf-face">Facing</label><select id="pf-face" name="facing" defaultValue={initial?.facing ?? "East"} onChange={() => { facingTouched.current = true; }}>{FACINGS.map((f) => <option key={f}>{f}</option>)}</select></div>
       </div>
       <div className="filters">
         <div><label htmlFor="pf-size">Size (sq.yd)</label><input id="pf-size" name="sizeSqYd" type="number" required min={10} defaultValue={initial?.sizeSqYd} /></div>

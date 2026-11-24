@@ -8,16 +8,21 @@ import { HttpError } from "./http.js";
 /**
  * Look up an LPS plot by code in APCRDA's public GIS map service.
  *
- * Only these fields are ever requested. The layer also holds the farmer's name (farmer_n) and
- * registration codes; they are deliberately NOT requested, stored or returned.
+ * Only these fields are ever requested. The plot layer also holds the farmer's name (farmer_n)
+ * and registration codes; they are deliberately NOT requested, stored or returned.
  */
 const OUT_FIELDS = [
-  "plot_code", "plot_no", "plot_categ", "alloted_ex", "polylength", "polywidth", "village", "lpsvillage",
+  "plot_code", "plot_code_old", "plot_no", "plot_categ", "alloted_ex", "polylength", "polywidth", "village", "lpsvillage",
   "sector", "colony", "block", "township", "regcode_n", "regcode_e", "regcode_s", "regcode_w",
 ].join(",");
 
+/** Other layers of the same service, used for context (none of them hold personal data). */
+const LAYER_ALLOCATED = 0, LAYER_ROADS = 2, LAYER_BURIAL = 3, LAYER_WATER = 4;
+const CACHE_VERSION = 2;
 const CACHE_HOURS = 24;
+const SNAPSHOT_DAYS = 7;
 const TIMEOUT_MS = 8000;
+const SNAP_W = 800, SNAP_H = 600;
 
 /** Plot codes look like 13-535-2974-11-C18. Letters, digits and dashes only. */
 export function normalizeCode(raw: string): string {
@@ -26,31 +31,29 @@ export function normalizeCode(raw: string): string {
   return code;
 }
 
-const feature = z.object({
-  attributes: z.object({
-    plot_code: z.string(),
-    plot_no: z.number().nullable().optional(),
-    plot_categ: z.string().nullable().optional(),
-    alloted_ex: z.number().nullable().optional(),
-    polylength: z.number().nullable().optional(),
-    polywidth: z.number().nullable().optional(),
-    village: z.string().nullable().optional(),
-    lpsvillage: z.string().nullable().optional(),
-    sector: z.number().nullable().optional(),
-    colony: z.number().nullable().optional(),
-    block: z.number().nullable().optional(),
-    township: z.number().nullable().optional(),
-    regcode_n: z.string().nullable().optional(),
-    regcode_e: z.string().nullable().optional(),
-    regcode_s: z.string().nullable().optional(),
-    regcode_w: z.string().nullable().optional(),
-  }),
-  geometry: z.object({ rings: z.array(z.array(z.tuple([z.number(), z.number()]).rest(z.number()))) }).nullable().optional(),
-});
-const response = z.object({ features: z.array(feature).optional(), error: z.unknown().optional() });
+const num = z.number().nullable().optional();
+const str = z.string().nullable().optional();
+const ring = z.array(z.array(z.number()).min(2));
+const geometry = z.object({ rings: z.array(ring) }).nullable().optional();
 
+const plotFeature = z.object({
+  attributes: z.object({
+    plot_code: z.string(), plot_code_old: str, plot_no: num, plot_categ: str, alloted_ex: num, polylength: num, polywidth: num,
+    village: str, lpsvillage: str, sector: num, colony: num, block: num, township: num,
+    regcode_n: str, regcode_e: str, regcode_s: str, regcode_w: str,
+  }),
+  geometry,
+});
+const plotResponse = z.object({ features: z.array(plotFeature).optional(), error: z.unknown().optional() });
+const contextResponse = z.object({
+  features: z.array(z.object({ attributes: z.record(z.string(), z.unknown()), geometry })).optional(), error: z.unknown().optional(),
+});
+
+type Direction = "North" | "East" | "South" | "West";
 export interface ApcrdaPlot {
+  v: number;
   plotCode: string;
+  codeOld: string | null;
   plotNo: number | null;
   category: string | null;
   village: string | null;
@@ -62,43 +65,171 @@ export interface ApcrdaPlot {
   lengthFt: number | null;
   widthFt: number | null;
   neighbours: { north: string | null; east: string | null; south: string | null; west: string | null };
+  /** Sides whose neighbour is a road, with the width when the record gives it (for example "15.6 mtr Road"). */
+  roadSides: { direction: Direction; label: string; widthM: number | null }[];
+  suggestedFacing: string | null;
+  allocations: { name: string; kind: string | null; distanceM: number }[];
+  hazards: { kind: "Burial ground" | "Water body"; name: string | null; distanceM: number }[];
   boundary: [number, number][]; // [lat, lng]
   center: { lat: number; lng: number } | null;
   mapsLink: string | null;
+  snapshot: { path: string; bbox: [number, number, number, number]; width: number; height: number; polygonPx: [number, number][] } | null;
   source: "APCRDA GIS";
 }
 
+// ---------- geometry helpers ----------
+const R = 6378137;
+const toMerc = (lat: number, lng: number) => ({ x: (lng * Math.PI * R) / 180, y: Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * R });
+
+/** Picture frame (Web Mercator) around a plot, plus the plot outline in picture pixels. */
+export function snapshotFrame(boundary: [number, number][]) {
+  if (boundary.length < 3) return null;
+  const pts = boundary.map(([lat, lng]) => toMerc(lat, lng));
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const side = Math.max(maxX - minX, maxY - minY);
+  const hw = Math.min(250, Math.max(70, side * 2.2)); // half width in metres, so small plots still show their surroundings
+  const hh = (hw * SNAP_H) / SNAP_W;
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  const bbox: [number, number, number, number] = [cx - hw, cy - hh, cx + hw, cy + hh];
+  const polygonPx = pts.map((p) => [
+    Math.round(((p.x - bbox[0]) / (bbox[2] - bbox[0])) * SNAP_W * 10) / 10,
+    Math.round(((bbox[3] - p.y) / (bbox[3] - bbox[1])) * SNAP_H * 10) / 10,
+  ] as [number, number]);
+  return { bbox, width: SNAP_W, height: SNAP_H, polygonPx };
+}
+
+/** Distance in metres from a point to a polygon (0 if inside). Rings are [lng, lat]. */
+export function distanceToPolygonM(lat0: number, lng0: number, rings: number[][][]): number {
+  const kx = Math.cos((lat0 * Math.PI) / 180) * 111320, ky = 110574;
+  const proj = (r: number[][]) => r.map(([lng, lat]) => [(lng - lng0) * kx, (lat - lat0) * ky] as [number, number]);
+  let best = Infinity;
+  for (const r of rings) {
+    const p = proj(r);
+    let inside = false;
+    for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+      if ((p[i][1] > 0) !== (p[j][1] > 0) && 0 < ((p[j][0] - p[i][0]) * (0 - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) inside = !inside;
+    }
+    if (inside) return 0;
+    for (let i = 0; i < p.length - 1; i++) {
+      const [ax, ay] = p[i], [bx, by] = p[i + 1];
+      const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+      const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, (-ax * dx - ay * dy) / len2));
+      best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+    }
+  }
+  return best;
+}
+
+// ---------- reading the service ----------
+const layerUrl = (base: string) => {
+  const m = /^(.*)\/(\d+)\/?$/.exec(base);
+  if (!m) throw new Error("APCRDA_BASE must end with /<layer id>");
+  return { service: m[1], layerId: Number(m[2]) };
+};
+
+async function getJson(url: URL): Promise<unknown> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept: "application/json" } });
+  if (!res.ok) throw new HttpError(502, "APCRDA's map service returned an error. Try again later.");
+  return res.json();
+}
+
+async function nearbyFeatures(service: string, layer: number, fields: string, c: { lat: number; lng: number }, radiusM: number) {
+  const url = new URL(`${service}/${layer}/query`);
+  url.search = new URLSearchParams({
+    geometry: `${c.lng},${c.lat}`, geometryType: "esriGeometryPoint", inSR: "4326", distance: String(radiusM), units: "esriSRUnit_Meter",
+    spatialRel: "esriSpatialRelIntersects", outFields: fields, returnGeometry: "true", outSR: "4326", maxAllowableOffset: "0.00003",
+    resultRecordCount: "50", f: "json",
+  }).toString();
+  const parsed = contextResponse.safeParse(await getJson(url));
+  if (!parsed.success || parsed.data.error) throw new Error("unexpected answer");
+  return (parsed.data.features ?? []).map((f) => ({
+    attrs: f.attributes,
+    distanceM: f.geometry?.rings ? Math.round(distanceToPolygonM(c.lat, c.lng, f.geometry.rings)) : Infinity,
+  })).filter((f) => Number.isFinite(f.distanceM));
+}
+
+const clean = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+const PLOT_CODE_LIKE = /^\d{2}-[\d-]+-[A-Za-z]\d+$/;
+
+function roadSides(n: ApcrdaPlot["neighbours"]): ApcrdaPlot["roadSides"] {
+  const out: ApcrdaPlot["roadSides"] = [];
+  for (const [direction, key] of [["North", "north"], ["East", "east"], ["South", "south"], ["West", "west"]] as const) {
+    const v = n[key];
+    if (!v || PLOT_CODE_LIKE.test(v.trim()) || !/road|street|lane|\bmtrs?\b/i.test(v)) continue;
+    const w = /(\d+(?:\.\d+)?)\s*(?:mtrs?|m|metres?|meters?)\b/i.exec(v);
+    out.push({ direction, label: v.trim(), widthM: w ? Number(w[1]) : null });
+  }
+  return out;
+}
+
+function facingFrom(sides: ApcrdaPlot["roadSides"]): string | null {
+  if (!sides.length) return null;
+  const d = new Set(sides.map((s) => s.direction));
+  if (sides.length === 2) {
+    if (d.has("North") && d.has("East")) return "North-East";
+    if (d.has("North") && d.has("West")) return "North-West";
+    if (d.has("South") && d.has("East")) return "South-East";
+    if (d.has("South") && d.has("West")) return "South-West";
+  }
+  return [...sides].sort((a, b) => (b.widthM ?? 0) - (a.widthM ?? 0))[0].direction;
+}
+
 export async function fetchPlot(base: string, code: string): Promise<ApcrdaPlot> {
-  const url = new URL(base.replace(/\/$/, "") + "/query");
+  const { service, layerId } = layerUrl(base);
+  const url = new URL(`${service}/${layerId}/query`);
   // The code is validated to [0-9A-Z-] so it cannot break out of the quoted SQL string.
   url.search = new URLSearchParams({
     where: `plot_code='${code}'`, outFields: OUT_FIELDS, returnGeometry: "true", outSR: "4326", resultRecordCount: "1", f: "json",
   }).toString();
 
   let json: unknown;
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept: "application/json" } });
-    if (!res.ok) throw new HttpError(502, "APCRDA's map service returned an error. Try again later.");
-    json = await res.json();
-  } catch (e) {
+  try { json = await getJson(url); }
+  catch (e) {
     if (e instanceof HttpError) throw e;
     throw new HttpError(504, "APCRDA's map service did not respond. Try again later.");
   }
-
-  const parsed = response.safeParse(json);
+  const parsed = plotResponse.safeParse(json);
   if (!parsed.success || parsed.data.error) throw new HttpError(502, "APCRDA's map service returned an unexpected answer.");
   const f = parsed.data.features?.[0];
   if (!f) throw new HttpError(404, "No plot found with that code in APCRDA records");
 
   const a = f.attributes;
-  const ring = f.geometry?.rings?.[0] ?? [];
-  const boundary = ring.map((p) => [p[1], p[0]] as [number, number]); // service gives [lng, lat]
-  const pts = boundary.length > 1 ? boundary.slice(0, -1) : boundary; // last point repeats the first
+  const boundary = (f.geometry?.rings?.[0] ?? []).map((p) => [p[1], p[0]] as [number, number]); // service gives [lng, lat]
+  const pts = boundary.length > 1 ? boundary.slice(0, -1) : boundary; // the last point repeats the first
   const center = pts.length
     ? { lat: pts.reduce((s, p) => s + p[0], 0) / pts.length, lng: pts.reduce((s, p) => s + p[1], 0) / pts.length }
     : null;
+  const neighbours = { north: a.regcode_n ?? null, east: a.regcode_e ?? null, south: a.regcode_s ?? null, west: a.regcode_w ?? null };
+  const sides = roadSides(neighbours);
+
+  // Context from other layers. If any of it fails the plot itself is still returned.
+  let allocations: ApcrdaPlot["allocations"] = [], hazards: ApcrdaPlot["hazards"] = [];
+  if (center) {
+    const [al, bu, wa] = await Promise.allSettled([
+      nearbyFeatures(service, LAYER_ALLOCATED, "label,type", center, 1500),
+      nearbyFeatures(service, LAYER_BURIAL, "descr,village", center, 1000),
+      nearbyFeatures(service, LAYER_WATER, "remarks,village", center, 1000),
+    ]);
+    if (al.status === "fulfilled") {
+      const seen = new Set<string>();
+      allocations = al.value
+        .map((x) => ({ name: clean(x.attrs.label), kind: clean(x.attrs.type), distanceM: x.distanceM }))
+        .filter((x): x is { name: string; kind: string | null; distanceM: number } => !!x.name)
+        .sort((p, q) => p.distanceM - q.distanceM)
+        .filter((x) => (seen.has(x.name) ? false : (seen.add(x.name), true)))
+        .slice(0, 8);
+    }
+    const hz = (r: PromiseSettledResult<Awaited<ReturnType<typeof nearbyFeatures>>>, kind: "Burial ground" | "Water body", key: string) =>
+      r.status === "fulfilled" ? r.value.map((x) => ({ kind, name: clean(x.attrs[key]), distanceM: x.distanceM })) : [];
+    hazards = [...hz(bu, "Burial ground", "descr"), ...hz(wa, "Water body", "remarks")].sort((p, q) => p.distanceM - q.distanceM).slice(0, 5);
+  }
+
+  const frame = snapshotFrame(boundary);
   return {
+    v: CACHE_VERSION,
     plotCode: a.plot_code,
+    codeOld: clean(a.plot_code_old),
     plotNo: a.plot_no ?? null,
     category: a.plot_categ ?? null,
     village: a.lpsvillage ?? a.village ?? null,
@@ -109,18 +240,48 @@ export async function fetchPlot(base: string, code: string): Promise<ApcrdaPlot>
     allottedSqYd: a.alloted_ex ?? null,
     lengthFt: a.polylength == null ? null : Math.round(a.polylength * 10) / 10,
     widthFt: a.polywidth == null ? null : Math.round(a.polywidth * 10) / 10,
-    neighbours: { north: a.regcode_n ?? null, east: a.regcode_e ?? null, south: a.regcode_s ?? null, west: a.regcode_w ?? null },
+    neighbours,
+    roadSides: sides,
+    suggestedFacing: facingFrom(sides),
+    allocations,
+    hazards,
     boundary,
     center,
     mapsLink: center ? `https://www.google.com/maps?q=${center.lat.toFixed(6)},${center.lng.toFixed(6)}` : null,
+    snapshot: frame ? { path: `/api/apcrda/${a.plot_code}/snapshot`, ...frame } : null,
     source: "APCRDA GIS",
   };
+}
+
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** The plan view APCRDA draws for the frame: all plots with their codes, roads and allotted lands. */
+export async function fetchSnapshot(base: string, bbox: [number, number, number, number]): Promise<Buffer> {
+  const { service, layerId } = layerUrl(base);
+  const url = new URL(`${service}/export`);
+  url.search = new URLSearchParams({
+    bbox: bbox.join(","), bboxSR: "3857", imageSR: "3857", size: `${SNAP_W},${SNAP_H}`, dpi: "96", format: "png", transparent: "false",
+    layers: `show:${LAYER_ALLOCATED},${LAYER_ROADS},${layerId}`, f: "image",
+  }).toString();
+  let buf: Buffer;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS * 2) });
+    if (!res.ok) throw new HttpError(502, "APCRDA's map service returned an error. Try again later.");
+    buf = Buffer.from(await res.arrayBuffer());
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(504, "APCRDA's map service did not respond. Try again later.");
+  }
+  if (buf.length < 100 || buf.length > 2_000_000 || !buf.subarray(0, 8).equals(PNG_MAGIC)) {
+    throw new HttpError(502, "APCRDA's map service returned an unexpected image.");
+  }
+  return buf;
 }
 
 export function apcrdaRouter(db: Db, cfg: Config) {
   const r = Router();
   const limiter = cfg.rateLimit
-    ? rateLimit({ windowMs: 60 * 60 * 1000, limit: 40, standardHeaders: true, legacyHeaders: false })
+    ? rateLimit({ windowMs: 60 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false })
     : (_q: unknown, _s: unknown, n: () => void) => n();
 
   // The map service URL is public; the browser uses it to draw the LPS plot layer.
@@ -130,19 +291,40 @@ export function apcrdaRouter(db: Db, cfg: Config) {
     ...(layer && { mapService: layer[1], layerId: Number(layer[2]) }),
   }));
 
-  r.get("/:code", limiter, async (req, res) => {
-    if (!cfg.apcrdaLookup) throw new HttpError(503, "APCRDA plot lookup is not enabled");
-    const code = normalizeCode(String(req.params.code));
-
+  async function getPlot(code: string) {
     const hit = (await db.query(
       `SELECT data, fetched_at FROM apcrda_cache WHERE code = $1 AND fetched_at > now() - interval '${CACHE_HOURS} hours'`, [code])).rows[0];
-    if (hit) return void res.json({ plot: hit.data, fetchedAt: hit.fetched_at, cached: true });
-
+    if (hit && hit.data?.v === CACHE_VERSION) return { plot: hit.data as ApcrdaPlot, fetchedAt: hit.fetched_at as string, cached: true };
     const plot = await fetchPlot(cfg.apcrdaBase, code);
     await db.query(
       `INSERT INTO apcrda_cache (code, data, fetched_at) VALUES ($1, $2::jsonb, now())
        ON CONFLICT (code) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`, [code, JSON.stringify(plot)]);
-    res.json({ plot, fetchedAt: new Date().toISOString(), cached: false });
+    return { plot, fetchedAt: new Date().toISOString(), cached: false };
+  }
+  const enabled = () => { if (!cfg.apcrdaLookup) throw new HttpError(503, "APCRDA plot lookup is not enabled"); };
+
+  r.get("/:code/snapshot", limiter, async (req, res) => {
+    enabled();
+    const code = normalizeCode(String(req.params.code));
+    const send = (png: Buffer | Uint8Array) => {
+      res.set({ "content-type": "image/png", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" });
+      res.send(Buffer.from(png));
+    };
+    const hit = (await db.query(
+      `SELECT png FROM apcrda_snapshots WHERE code = $1 AND fetched_at > now() - interval '${SNAPSHOT_DAYS} days'`, [code])).rows[0];
+    if (hit) return void send(hit.png);
+    const { plot } = await getPlot(code);
+    if (!plot.snapshot) throw new HttpError(404, "No map picture available for this plot");
+    const png = await fetchSnapshot(cfg.apcrdaBase, plot.snapshot.bbox);
+    await db.query(
+      `INSERT INTO apcrda_snapshots (code, png, fetched_at) VALUES ($1, $2, now())
+       ON CONFLICT (code) DO UPDATE SET png = EXCLUDED.png, fetched_at = now()`, [code, png]);
+    send(png);
+  });
+
+  r.get("/:code", limiter, async (req, res) => {
+    enabled();
+    res.json(await getPlot(normalizeCode(String(req.params.code))));
   });
 
   return r;

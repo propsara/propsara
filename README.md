@@ -64,6 +64,9 @@ New listings from regular users start as `pending` and appear publicly only afte
 - **Off by default.** Set `APCRDA_LOOKUP=true` to enable it. `APCRDA_BASE` overrides the service URL.
 - **No personal data.** The service also holds farmer names and registration codes. The API requests an explicit list of non-personal fields only, and never stores or returns those.
 - **Gentle on their server:** single-plot lookups on demand only, results cached for 24 hours in the database, and 40 lookups per hour per visitor.
+- **What it returns:** village, plot number and category, township/sector/colony/block, earlier plot code, allotted extent, dimensions, the four neighbours, the boundary, **facing worked out from the road side**, **nearby allotments** with distances (from APCRDA's allocated-lands layer), and burial grounds or water bodies within 1 km where APCRDA records them.
+- **Snapshot:** `GET /api/apcrda/:code/snapshot` returns APCRDA's own plan view of the area (all plots with their codes, roads, allotted lands) as a PNG, cached for 7 days. The site draws the plot's outline on top and can download the result.
+- **Not available:** zoning and survey parcels exist as layers, but they only cover the older village areas, not LPS layouts.
 - The data is indicative. The site tells buyers to confirm with APCRDA and a local advocate.
 - Make sure you are allowed to use the service this way before you enable it in production.
 

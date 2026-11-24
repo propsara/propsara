@@ -1,7 +1,9 @@
-import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { api, errorText, useGet } from "../api";
+import ApcrdaFacts from "../components/ApcrdaFacts";
 import MapView from "../components/MapView";
+import Snapshot from "../components/Snapshot";
 import PlotCard from "../components/PlotCard";
 import { apcrdaViewerLink } from "../config";
 import { convert, fmtNum } from "../units";
@@ -40,6 +42,15 @@ export default function PlotCode() {
     setNotes(msgs.filter(Boolean));
     setBusy(false);
   }
+  // Arriving from a listing (?code=...) searches straight away, once we know whether APCRDA lookup is on.
+  const [sp] = useSearchParams();
+  const auto = useRef(false);
+  useEffect(() => {
+    const c = sp.get("code");
+    if (c && !auto.current && status.data) { auto.current = true; setCode(c); void run(c); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sp, status.data]);
+
   function lookup(e: FormEvent) { e.preventDefault(); void run(code); }
   const jump = (c: string) => { setCode(c); void run(c); window.scrollTo({ top: 0, behavior: "smooth" }); };
 
@@ -64,6 +75,7 @@ export default function PlotCode() {
               <h2 style={{ marginTop: 8 }}>{p.plotCode}</h2>
               <dl className="kv">
                 <dt>Village</dt><dd>{p.village ?? "—"}</dd>
+                {p.codeOld && <><dt>Earlier plot code</dt><dd>{p.codeOld}</dd></>}
                 <dt>Plot number</dt><dd>{p.plotNo ?? "—"}{p.category ? ` · category ${p.category}` : ""}</dd>
                 <dt>Township · sector · colony · block</dt><dd>{[p.township, p.sector, p.colony, p.block].map((x) => x ?? "—").join(" · ")}</dd>
                 <dt>Allotted extent</dt><dd>{p.allottedSqYd != null ? `${fmtNum(p.allottedSqYd)} sq.yd` : "—"}</dd>
@@ -79,13 +91,15 @@ export default function PlotCode() {
                     <dd key={d + "d"}>{v ? (isPlot ? <button className="link" onClick={() => jump(v)}>{v}</button> : v) : "—"}</dd></>);
                 })}
               </dl>
+              <ApcrdaFacts plot={p} />
               <div className="hint">
                 {p.center && <a className="btn alt sm" href={apcrdaViewerLink(p.center.lat, p.center.lng)} target="_blank" rel="noopener noreferrer">Open in APCRDA interactive map</a>}
                 {p.mapsLink && <a className="btn alt sm" href={p.mapsLink} target="_blank" rel="noopener noreferrer">Open in Google Maps</a>}
               </div>
               <p className="muted" style={{ marginTop: 12 }}>Source: APCRDA GIS map. Indicative only and may not be current. Always confirm the plot, its allottee and its status with APCRDA and a local advocate before you pay.</p>
             </div>
-            <div>
+            <div style={{ display: "grid", gap: 16 }}>
+              <Snapshot plot={p} />
               {p.boundary.length > 2 ? <MapView plots={[]} polygon={p.boundary} height={360} fit={false} />
                 : <div className="panel muted">No boundary available for this plot.</div>}
             </div>

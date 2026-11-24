@@ -4,19 +4,24 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { openDb, migrate, type Db } from "./db.js";
 import { createApp } from "./app.js";
+import { distanceToPolygonM, snapshotFrame } from "./apcrda.js";
 import type { Config } from "./config.js";
 
-// A fake of APCRDA's ArcGIS layer. Never talks to the real service.
+// A fake of APCRDA's ArcGIS service. Never talks to the real one.
 const REAL_LIKE = {
   attributes: {
-    plot_code: "13-535-2974-11-C18", plot_no: 11, plot_categ: "C18", alloted_ex: 1000, polylength: 104.972766, polywidth: 85.713544,
+    plot_code: "13-535-2974-11-C18", plot_code_old: "OLD-11", plot_no: 11, plot_categ: "C18", alloted_ex: 1000, polylength: 104.972766, polywidth: 85.713544,
     village: "Thullur", lpsvillage: "Thullur", sector: 119, colony: 535, block: 2974, township: 13,
     regcode_n: "13-119-535-2974-10-C18", regcode_e: "15.6 mtr Road", regcode_s: "13-119-535-2974-12-C18", regcode_w: "13-119-535-2974-3-C18",
     farmer_n: "MUST NOT LEAK", regcode: "SECRET-REG",
   },
   geometry: { rings: [[[80.4545, 16.5033], [80.4547, 16.5033], [80.4547, 16.5036], [80.4545, 16.5036], [80.4545, 16.5033]]] },
 };
-let upstream: Server, upstreamHits = 0, lastQuery: URLSearchParams;
+// ~150 m east of the plot
+const ALLOTMENT = [[80.4560, 16.5033], [80.4565, 16.5033], [80.4565, 16.5036], [80.4560, 16.5036], [80.4560, 16.5033]];
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 7)]);
+
+let upstream: Server, upstreamHits = 0, exportHits = 0, plotQuery: URLSearchParams;
 let app: Server, base: string, db: Db;
 const cfg: Config = {
   port: 0, pgliteDir: "", jwtSecret: "t", corsOrigin: "http://localhost", rateLimit: false, seedSamples: false,
@@ -26,13 +31,28 @@ const cfg: Config = {
 before(async () => {
   upstream = createServer((req, res) => {
     upstreamHits++;
-    lastQuery = new URL(req.url!, "http://x").searchParams;
-    const where = lastQuery.get("where") ?? "";
+    const u = new URL(req.url!, "http://x");
+    if (u.pathname.endsWith("/export")) {
+      exportHits++;
+      res.setHeader("content-type", "image/png");
+      return void res.end(PNG);
+    }
     res.setHeader("content-type", "application/json");
+    const q = u.searchParams;
+    if (u.pathname.endsWith("/0/query")) {
+      return void res.end(JSON.stringify({ features: [
+        { attributes: { label: "Test Hospital", type: "Land Allotments" }, geometry: { rings: [ALLOTMENT] } },
+        { attributes: { label: null, type: null }, geometry: { rings: [ALLOTMENT] } },
+        { attributes: { label: "Test Hospital", type: "Land Allotments" }, geometry: { rings: [ALLOTMENT] } },
+      ] }));
+    }
+    if (u.pathname.endsWith("/3/query") || u.pathname.endsWith("/4/query")) return void res.end(JSON.stringify({ features: [] }));
+    plotQuery = q; // the plot layer (7)
+    const where = q.get("where") ?? "";
     if (where.includes("55-555-5555-55-E55")) return void res.end(JSON.stringify({ error: { code: 500, message: "boom" } }));
     if (where.includes("13-535-2974-11-C18")) {
       // Mirror a careless server: it would return the personal fields if they were requested.
-      const wanted = (lastQuery.get("outFields") ?? "").split(",");
+      const wanted = (q.get("outFields") ?? "").split(",");
       const attributes = Object.fromEntries(Object.entries(REAL_LIKE.attributes).filter(([k]) => wanted.includes(k)));
       return void res.end(JSON.stringify({ features: [{ attributes, geometry: REAL_LIKE.geometry }] }));
     }
@@ -59,13 +79,14 @@ test("looks up a plot by code, never requests personal fields, and caches", asyn
 
   const r = await get("/apcrda/13-535-2974-11-c18"); // lower case input is normalised
   assert.equal(r.status, 200);
-  assert.equal(lastQuery.get("where"), "plot_code='13-535-2974-11-C18'");
-  const asked = (lastQuery.get("outFields") ?? "").split(",");
+  assert.equal(plotQuery.get("where"), "plot_code='13-535-2974-11-C18'");
+  const asked = (plotQuery.get("outFields") ?? "").split(",");
   assert.ok(!asked.includes("farmer_n") && !asked.includes("regcode"), "personal fields must not be requested");
-  assert.equal(lastQuery.get("outSR"), "4326");
+  assert.equal(plotQuery.get("outSR"), "4326");
 
   const p = r.body.plot;
   assert.equal(p.plotCode, "13-535-2974-11-C18");
+  assert.equal(p.codeOld, "OLD-11");
   assert.equal(p.village, "Thullur");
   assert.equal(p.allottedSqYd, 1000);
   assert.equal(p.lengthFt, 105);
@@ -76,10 +97,49 @@ test("looks up a plot by code, never requests personal fields, and caches", asyn
   assert.ok(!JSON.stringify(r.body).includes("MUST NOT LEAK") && !JSON.stringify(r.body).includes("SECRET-REG"));
   assert.equal(r.body.cached, false);
 
+  // Facing is worked out from the side that borders a road.
+  assert.deepEqual(p.roadSides, [{ direction: "East", label: "15.6 mtr Road", widthM: 15.6 }]);
+  assert.equal(p.suggestedFacing, "East");
+
+  // Nearby allotments: unnamed ones dropped, duplicates merged, distance measured to the polygon edge.
+  assert.equal(p.allocations.length, 1);
+  assert.equal(p.allocations[0].name, "Test Hospital");
+  assert.ok(p.allocations[0].distanceM > 100 && p.allocations[0].distanceM < 180, `distance was ${p.allocations[0].distanceM}`);
+  assert.deepEqual(p.hazards, []);
+
+  assert.equal(p.snapshot.path, "/api/apcrda/13-535-2974-11-C18/snapshot");
+  assert.equal(p.snapshot.polygonPx.length, 5);
+
   const before = upstreamHits;
   const again = await get("/apcrda/13-535-2974-11-C18");
   assert.equal(again.body.cached, true);
   assert.equal(upstreamHits, before, "second lookup is served from the cache");
+});
+
+test("serves a cached plan-view snapshot", async () => {
+  const hits0 = exportHits;
+  const r1 = await fetch(`${base}/apcrda/13-535-2974-11-C18/snapshot`);
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get("content-type"), "image/png");
+  assert.deepEqual(Buffer.from(await r1.arrayBuffer()), PNG);
+  assert.equal(exportHits, hits0 + 1);
+  const r2 = await fetch(`${base}/apcrda/13-535-2974-11-C18/snapshot`);
+  assert.equal(r2.status, 200);
+  await r2.arrayBuffer();
+  assert.equal(exportHits, hits0 + 1, "second request comes from the cache");
+  assert.equal((await fetch(`${base}/apcrda/99-999-9999-99-X99/snapshot`)).status, 404);
+});
+
+test("snapshot frame and distance maths", () => {
+  const f = snapshotFrame([[16.5033, 80.4545], [16.5033, 80.4547], [16.5036, 80.4547], [16.5036, 80.4545], [16.5033, 80.4545]])!;
+  assert.equal(f.width, 800); assert.equal(f.height, 600);
+  const w = f.bbox[2] - f.bbox[0], h = f.bbox[3] - f.bbox[1];
+  assert.ok(Math.abs(w / h - 4 / 3) < 1e-9, "frame keeps the 4:3 picture shape");
+  for (const [x, y] of f.polygonPx) assert.ok(x > 0 && x < 800 && y > 0 && y < 600, "plot outline lies inside the picture");
+  // Inside a polygon is 0; a point ~111 m north of a square's top edge is ~111 m away.
+  const sq = [[[0, 0], [0.001, 0], [0.001, 0.001], [0, 0.001], [0, 0]]];
+  assert.equal(distanceToPolygonM(0.0005, 0.0005, sq), 0);
+  assert.ok(Math.abs(distanceToPolygonM(0.002, 0.0005, sq) - 110.6) < 2);
 });
 
 test("maps upstream failures to clear errors", async () => {
@@ -96,5 +156,6 @@ test("is off unless enabled", async () => {
   const port = (off.address() as AddressInfo).port;
   assert.equal((await (await fetch(`http://localhost:${port}/api/apcrda/status`)).json()).enabled, false);
   assert.equal((await fetch(`http://localhost:${port}/api/apcrda/13-535-2974-11-C18`)).status, 503);
+  assert.equal((await fetch(`http://localhost:${port}/api/apcrda/13-535-2974-11-C18/snapshot`)).status, 503);
   off.close();
 });

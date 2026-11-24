@@ -58,6 +58,12 @@ export interface ApcrdaPlot {
   township: number | null; sector: number | null; colony: number | null; block: number | null;
   allottedSqYd: number | null; lengthFt: number | null; widthFt: number | null;
   neighbours: { north: string | null; east: string | null; south: string | null; west: string | null };
+  codeOld: string | null;
+  roadSides: { direction: string; label: string; widthM: number | null }[];
+  suggestedFacing: string | null;
+  allocations: { name: string; kind: string | null; distanceM: number }[];
+  hazards: { kind: "Burial ground" | "Water body"; name: string | null; distanceM: number }[];
+  snapshot: { path: string; bbox: [number, number, number, number]; width: number; height: number; polygonPx: [number, number][] } | null;
   boundary: [number, number][]; center: { lat: number; lng: number } | null; mapsLink: string | null; source: "APCRDA GIS";
 }
 export interface ApcrdaResult { plot: ApcrdaPlot; fetchedAt: string; cached: boolean }

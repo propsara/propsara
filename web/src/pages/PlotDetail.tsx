@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, errorText, photoUrl, useGet } from "../api";
+import ApcrdaFacts from "../components/ApcrdaFacts";
+import Snapshot from "../components/Snapshot";
 import { useAuth } from "../auth";
 import { LeadForm, Loading } from "../components/bits";
 import MapView from "../components/MapView";
@@ -8,7 +10,7 @@ import PlotArt from "../components/PlotArt";
 import PlotCard from "../components/PlotCard";
 import { SizeUnits, Trust } from "../components/Trust";
 import { SITE, apcrdaViewerLink, waLink } from "../config";
-import { DOC_KEYS, DOC_LABELS, inr, type DocKey, type Plot } from "../types";
+import { DOC_KEYS, DOC_LABELS, inr, type ApcrdaResult, type DocKey, type Plot } from "../types";
 
 function Gallery({ plot }: { plot: Plot }) {
   const ids = plot.photoIds ?? [];
@@ -54,6 +56,8 @@ export default function PlotDetail() {
   const { user, favs, toggleFav } = useAuth();
   const navigate = useNavigate();
   const { data: p, error, reload } = useGet<Plot>(`/plots/${id}`);
+  const apcrdaStatus = useGet<{ enabled: boolean }>("/apcrda/status");
+  const official = useGet<ApcrdaResult>(apcrdaStatus.data?.enabled && p?.plotCode ? `/apcrda/${encodeURIComponent(p.plotCode)}` : null);
   const near = useGet<(Plot & { distanceKm: number })[]>(p?.status === "approved" ? `/plots/${id}/nearby` : null);
 
   if (!p) return <div className="wrap" style={{ padding: 32 }}><Loading error={error} /></div>;
@@ -88,6 +92,22 @@ export default function PlotDetail() {
           </div>
           {p.description && <p>{p.description}</p>}
           <Trust plot={p} />
+          {official.data && (() => {
+            const o = official.data.plot;
+            const warns = [
+              o.allottedSqYd != null && Math.round(o.allottedSqYd) !== p.sizeSqYd ? `The seller lists ${p.sizeSqYd} sq.yd but APCRDA records ${Math.round(o.allottedSqYd)} sq.yd.` : "",
+              o.suggestedFacing && o.suggestedFacing !== p.facing ? `The seller lists ${p.facing} facing but the road side suggests ${o.suggestedFacing}.` : "",
+            ].filter(Boolean);
+            return (
+              <div className="panel" style={{ marginTop: 16 }}>
+                <span className="pill approved">APCRDA record found</span>
+                <h3 style={{ marginTop: 8 }}>Official plan view</h3>
+                {warns.map((w) => <div key={w} className="alert" style={{ marginBottom: 8 }}>{w} Ask the seller to explain before you pay.</div>)}
+                <Snapshot plot={o} />
+                <ApcrdaFacts plot={o} />
+                <p className="muted" style={{ marginTop: 12 }}>This shows the plot code exists in APCRDA's records. It does not prove who owns it. <Link to={`/plot-code?code=${encodeURIComponent(o.plotCode)}`}>Full APCRDA details</Link></p>
+              </div>);
+          })()}
           {user?.role === "admin" && <VerifyPanel key={p.id + String(p.verifiedOwner) + p.verifiedApproval} plot={p} onSaved={reload} />}
           {p.lat != null && p.lng != null && (<>
             <h2 style={{ marginTop: 24 }}>Location</h2>

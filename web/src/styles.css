@@ -208,3 +208,9 @@ fieldset.docs legend{font-size:.76rem;font-weight:700;letter-spacing:.04em;text-
 .sp-pin:hover svg{transform:scale(1.12)}
 .sp-layer-ctl{display:flex;gap:4px;align-items:center;padding:6px 10px;background:#fff;color:#0c1c26;font:600 .8rem var(--font);cursor:pointer;border-radius:8px}
 .sp-layer-ctl input{width:auto;margin:0}
+
+/* APCRDA snapshot */
+.snap{position:relative;border-radius:var(--r);overflow:hidden;border:1px solid var(--line);background:#fff;box-shadow:var(--shadow)}
+.snap img{display:block;width:100%;height:auto}
+.snap svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.snap polygon{fill:rgba(29,75,156,.25);stroke:#d4a937;stroke-width:3;stroke-linejoin:round}
