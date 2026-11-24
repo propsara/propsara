@@ -8,7 +8,7 @@ import { createApp } from "./app.js";
 import type { Config } from "./config.js";
 
 const cfg: Config = {
-  port: 0, pgliteDir: "", jwtSecret: "test-secret", corsOrigin: "http://localhost", rateLimit: false,
+  port: 0, pgliteDir: "", jwtSecret: "test-secret", corsOrigin: "http://localhost", rateLimit: false, seedSamples: true,
   adminEmail: "admin@test.local", adminPassword: "admin-pass-123",
 };
 let db: Db, server: Server, base: string;

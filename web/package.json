@@ -2,6 +2,7 @@
   "name": "saraprops-web",
   "private": true,
   "type": "module",
+  "engines": { "node": "22.x" },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

@@ -22,6 +22,7 @@ export async function seed(db: Db, cfg: Config): Promise<void> {
       [cfg.adminEmail.toLowerCase(), hash],
     );
   }
+  if (!cfg.seedSamples) return;
   const { rows } = await db.query<{ n: number }>("SELECT count(*)::int AS n FROM plots");
   if (rows[0].n > 0) return;
   for (const [i, s] of SAMPLE.entries()) {

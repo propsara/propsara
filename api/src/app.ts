@@ -11,6 +11,7 @@ import { adminRouter, leadsRouter } from "./leads.js";
 
 export function createApp(db: Db, cfg: Config) {
   const app = express();
+  app.set("trust proxy", 1); // behind Vercel/Vite proxy: needed for correct client IPs in rate limiting
   app.use(helmet());
   app.use(cors({ origin: cfg.corsOrigin.split(","), credentials: false }));
   app.use(express.json({ limit: "100kb" }));

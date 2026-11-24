@@ -19,9 +19,11 @@ export interface Config {
   adminEmail?: string;
   adminPassword?: string;
   rateLimit: boolean;
+  seedSamples: boolean;
 }
 
 export function loadConfig(): Config {
+  if (prod && !process.env.DATABASE_URL) throw new Error("DATABASE_URL is required in production");
   return {
     port: Number(process.env.PORT ?? 4000),
     jwtSecret: jwtSecret(),
@@ -31,5 +33,7 @@ export function loadConfig(): Config {
     adminEmail: process.env.ADMIN_EMAIL || undefined,
     adminPassword: process.env.ADMIN_PASSWORD || undefined,
     rateLimit: true,
+    // Sample listings are for local development; opt in explicitly in production.
+    seedSamples: process.env.SEED_SAMPLES ? process.env.SEED_SAMPLES === "true" : !prod,
   };
 }

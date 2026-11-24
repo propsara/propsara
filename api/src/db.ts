@@ -1,6 +1,5 @@
 import { mkdirSync } from "node:fs";
 import pg from "pg";
-import { PGlite } from "@electric-sql/pglite";
 
 export interface Db {
   query<T = any>(text: string, params?: unknown[]): Promise<{ rows: T[] }>;
@@ -11,13 +10,15 @@ export interface Db {
 /** Neon/Postgres when a URL is given, otherwise embedded Postgres (PGlite). */
 export async function openDb(databaseUrl?: string, dataDir?: string): Promise<Db> {
   if (databaseUrl) {
-    const pool = new pg.Pool({ connectionString: databaseUrl, max: 10 });
+    const pool = new pg.Pool({ connectionString: databaseUrl, max: process.env.VERCEL ? 3 : 10 });
     return {
       query: (text, params) => pool.query(text, params as any[]) as any,
       exec: async (sql) => void (await pool.query(sql)),
       close: () => pool.end(),
     };
   }
+  // Loaded lazily so the deployed (Postgres-only) bundle never pulls in the embedded database.
+  const { PGlite } = await import("@electric-sql/pglite");
   if (dataDir) mkdirSync(dataDir, { recursive: true });
   const lite = new PGlite(dataDir);
   await lite.waitReady;

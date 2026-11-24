@@ -47,9 +47,26 @@ Admin: `GET /admin/stats`, `GET /admin/plots?status=`, `PATCH /admin/plots/:id/s
 
 New listings from regular users start as `pending` and appear publicly only after an admin approves them. Editing a listing sends it back to review.
 
+## Deploy to Vercel
+
+Two Vercel projects from this one repo, plus a Neon database.
+
+1. **Neon**: create a project at neon.tech and copy the **pooled** connection string.
+2. **API project**: import the repo in Vercel with *Root Directory* `api`. Framework preset: Other. Environment variables:
+   - `DATABASE_URL`: the Neon connection string
+   - `JWT_SECRET`: a long random string (the API refuses to start in production without it)
+   - `ADMIN_EMAIL`, `ADMIN_PASSWORD`: the admin account, created/updated on each cold start
+   - `CORS_ORIGIN`: the web project's URL, e.g. `https://saraprops.vercel.app` (comma-separate several)
+   - `SEED_SAMPLES=true` only if you want the sample listings in production (off by default)
+3. **Web project**: import the repo again with *Root Directory* `web`. Framework preset: Vite. Environment variables:
+   - `VITE_API_URL`: the API project's URL (no trailing slash)
+   - `VITE_WHATSAPP`, `VITE_PHONE`
+4. Deploy the API first, then set `VITE_API_URL` and deploy the web project. Check `<api-url>/api/health`.
+
+Rate limits are kept in memory per serverless instance, so they are a soft guard, not a strict one.
+
 ## Before going live
 
-- Set a strong `JWT_SECRET` and a real `ADMIN_PASSWORD` (the API refuses to start in production without `JWT_SECRET`).
-- Set `VITE_WHATSAPP` and `VITE_PHONE` in `web/.env.local`.
-- Set `CORS_ORIGIN` to your site's URL and point `DATABASE_URL` at Neon.
-- Replace the sample listings (they are marked "Sample listing").
+- Use a strong `JWT_SECRET` and a real `ADMIN_PASSWORD`.
+- Set `VITE_WHATSAPP` and `VITE_PHONE`.
+- Make sure no sample listings remain unless you want them.

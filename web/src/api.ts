@@ -6,13 +6,16 @@ export const setToken = (t: string | null) => {
   try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch { /* storage unavailable */ }
 };
 
+// Empty in dev (Vite proxies /api). Set VITE_API_URL to the API origin in production.
+const BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
+
 export class ApiError extends Error {
   constructor(public status: number, message: string, public details: string[] = []) { super(message); }
 }
 
 export async function api<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
   const token = getToken();
-  const res = await fetch("/api" + path, {
+  const res = await fetch(BASE + "/api" + path, {
     method,
     headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
