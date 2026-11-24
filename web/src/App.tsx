@@ -52,7 +52,7 @@ function Layout() {
         <div className="cols">
           <div>
             <Logo light />
-            <p style={{ maxWidth: 320 }}>Verified residential and commercial plots, searchable by price, facing, size and location. Talk to us directly on call or WhatsApp.</p>
+            <p style={{ maxWidth: 320 }}>APCRDA LPS residential and commercial plots in Amaravati, searchable by village, price, facing and size. Talk to us directly on call or WhatsApp.</p>
           </div>
           <div><h4>Explore</h4><ul>
             <li><Link to="/buy">Buy plots</Link></li><li><Link to="/buy?view=map">Map search</Link></li>

@@ -19,7 +19,7 @@ export default function Logo({ light = false }: { light?: boolean }) {
       <LogoMark />
       <span className="wordmark">
         <b>Sara</b><i>Props</i>
-        <small>Plots &amp; Land</small>
+        <small>Amaravati Plots</small>
       </span>
     </span>
   );
