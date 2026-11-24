@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { errorText } from "../api";
 import { useAuth } from "../auth";
+import Logo from "../components/Logo";
 
 function AuthForm({ mode }: { mode: "login" | "register" }) {
   const { user, login, register } = useAuth();
@@ -23,19 +24,29 @@ function AuthForm({ mode }: { mode: "login" | "register" }) {
     } catch (x) { setErr(errorText(x)); setBusy(false); }
   }
 
+  const isLogin = mode === "login";
   return (
-    <section><div className="wrap">
-      <h1>{mode === "login" ? "Sign in" : "Create account"}</h1>
-      <form className="stack" onSubmit={submit}>
-        {mode === "register" && <div><label htmlFor="a-name">Name</label><input id="a-name" name="name" required minLength={2} autoComplete="name" /></div>}
-        <div><label htmlFor="a-email">Email</label><input id="a-email" name="email" type="email" required autoComplete="email" /></div>
-        <div><label htmlFor="a-pass">Password{mode === "register" ? " (min 8 characters)" : ""}</label>
-          <input id="a-pass" name="password" type="password" required minLength={mode === "register" ? 8 : 1} autoComplete={mode === "login" ? "current-password" : "new-password"} /></div>
-        {err && <div className="alert" role="alert">{err}</div>}
-        <button className="btn" disabled={busy}>{mode === "login" ? "Sign in" : "Create account"}</button>
-        <p className="muted">{mode === "login" ? <>New here? <Link to="/register" state={{ from }}>Create an account</Link></> : <>Already registered? <Link to="/login" state={{ from }}>Sign in</Link></>}</p>
-      </form>
-    </div></section>
+    <div className="auth">
+      <aside className="auth-side">
+        <Logo light />
+        <h2>{isLogin ? "Welcome back" : "Join SaraProps"}</h2>
+        <p>{isLogin ? "Sign in to manage your listings and saved plots." : "Create a free account to save favorites and post your own plots."}</p>
+        <ul><li>Save plots and compare later</li><li>Post your property free</li><li>Get direct calls and WhatsApp enquiries</li></ul>
+      </aside>
+      <div className="auth-main"><div className="auth-card">
+        <h1>{isLogin ? "Sign in" : "Create account"}</h1>
+        <p className="muted">{isLogin ? "Enter your details to continue." : "It takes less than a minute."}</p>
+        <form className="stack" onSubmit={submit}>
+          {!isLogin && <div><label htmlFor="a-name">Name</label><input id="a-name" name="name" required minLength={2} autoComplete="name" /></div>}
+          <div><label htmlFor="a-email">Email</label><input id="a-email" name="email" type="email" required autoComplete="email" /></div>
+          <div><label htmlFor="a-pass">Password{isLogin ? "" : " (min 8 characters)"}</label>
+            <input id="a-pass" name="password" type="password" required minLength={isLogin ? 1 : 8} autoComplete={isLogin ? "current-password" : "new-password"} /></div>
+          {err && <div className="alert" role="alert">{err}</div>}
+          <button className="btn lg" disabled={busy}>{isLogin ? "Sign in" : "Create account"}</button>
+          <p className="muted">{isLogin ? <>New here? <Link to="/register" state={{ from }}>Create an account</Link></> : <>Already registered? <Link to="/login" state={{ from }}>Sign in</Link></>}</p>
+        </form>
+      </div></div>
+    </div>
   );
 }
 

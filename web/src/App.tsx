@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth";
+import Logo from "./components/Logo";
 import { SITE, waLink } from "./config";
 import Home from "./pages/Home";
 import Buy from "./pages/Buy";
@@ -33,7 +34,7 @@ function Layout() {
   return (
     <>
       <header className="site"><div className="wrap bar">
-        <Link className="logo" to="/">Sara<span>Props</span></Link>
+        <Link to="/" aria-label="SaraProps home"><Logo /></Link>
         <button className="btn alt sm menu-btn" onClick={() => setOpen(!open)} aria-expanded={open}>Menu</button>
         <nav className={"main" + (open ? " open" : "")}>
           <NavLink to="/buy">Buy</NavLink>
@@ -50,7 +51,23 @@ function Layout() {
       </div></header>
       <main><Outlet /></main>
       <footer className="site"><div className="wrap">
-        © {new Date().getFullYear()} {SITE.name}. Listings are indicative; verify documents before purchase.
+        <div className="cols">
+          <div>
+            <Logo light />
+            <p style={{ maxWidth: 320 }}>Verified residential and commercial plots, searchable by price, facing, size and location. Talk to us directly on call or WhatsApp.</p>
+          </div>
+          <div><h4>Explore</h4><ul>
+            <li><Link to="/buy">Buy plots</Link></li><li><Link to="/map">Map search</Link></li>
+            <li><Link to="/plot-code">Plot code lookup</Link></li><li><Link to="/requirement">Buyer requirement</Link></li></ul></div>
+          <div><h4>Account</h4><ul>
+            <li><Link to="/post">Post property</Link></li><li><Link to="/my-listings">My listings</Link></li>
+            <li><Link to="/favorites">Favorites</Link></li><li><Link to="/login">Sign in</Link></li></ul></div>
+          <div><h4>Contact</h4><ul>
+            <li><a href={`tel:${SITE.phone}`}>{SITE.phone}</a></li>
+            <li><a href={waLink("Hi SaraProps")} target="_blank" rel="noopener noreferrer">WhatsApp us</a></li>
+            <li><Link to="/contact">Send a message</Link></li></ul></div>
+        </div>
+        <div className="fine">© {new Date().getFullYear()} {SITE.name}. Listings are indicative; verify documents before purchase.</div>
       </div></footer>
       <a className="wafab" href={waLink("Hi SaraProps, I'm interested in plots.")} target="_blank" rel="noopener noreferrer">WhatsApp</a>
     </>
