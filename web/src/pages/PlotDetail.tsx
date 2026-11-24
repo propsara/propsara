@@ -58,7 +58,7 @@ export default function PlotDetail() {
             <LeadForm path="/enquiries" plotId={p.id} submitLabel="Send enquiry" extra={(g) => ({ message: g("message") })}>
               <div><label htmlFor="pd-msg">Message</label><textarea id="pd-msg" name="message" rows={3} maxLength={1000} /></div>
             </LeadForm>
-            <p className="muted"><Link to="/requirement">Submit a buyer requirement</Link></p>
+            <p className="muted"><Link to="/contact?topic=plot">Submit a buyer requirement</Link></p>
           </>)}
         </aside>
       </div>

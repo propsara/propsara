@@ -68,8 +68,8 @@ export default function Home() {
         <div className="sec-head"><div><div className="kicker">Buy smarter</div><h2>Tools that save you time</h2></div></div>
         <div className="cards3">
           <Link className="feat" to="/plot-code"><div className="ico">🔎</div><h3>Plot code lookup</h3><p className="muted">Enter a plot code to see its location, area price context and nearby plots.</p></Link>
-          <Link className="feat" to="/map"><div className="ico">🗺️</div><h3>Map search</h3><p className="muted">Filter plots and search as you move around the map.</p></Link>
-          <Link className="feat" to="/requirement"><div className="ico">📝</div><h3>Buyer requirement</h3><p className="muted">Can't find the right plot? Tell us what you need and we'll match it.</p></Link>
+          <Link className="feat" to="/buy?view=map"><div className="ico">🗺️</div><h3>Map search</h3><p className="muted">Filter plots and search as you move around the map.</p></Link>
+          <Link className="feat" to="/contact?topic=plot"><div className="ico">📝</div><h3>Buyer requirement</h3><p className="muted">Can't find the right plot? Tell us what you need and we'll match it.</p></Link>
           <Link className="feat" to="/post"><div className="ico">🏷️</div><h3>Sell your plot</h3><p className="muted">Post your property free. Listings go live after a quick review.</p></Link>
         </div>
       </div></section>

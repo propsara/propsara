@@ -7,9 +7,7 @@ import Home from "./pages/Home";
 import Buy from "./pages/Buy";
 import PlotDetail from "./pages/PlotDetail";
 import Location from "./pages/Location";
-import MapPage from "./pages/MapPage";
 import PlotCode from "./pages/PlotCode";
-import Requirement from "./pages/Requirement";
 import Contact from "./pages/Contact";
 import { Login, Register } from "./pages/AuthPages";
 import Favorites from "./pages/Favorites";
@@ -38,9 +36,7 @@ function Layout() {
         <button className="btn alt sm menu-btn" onClick={() => setOpen(!open)} aria-expanded={open}>Menu</button>
         <nav className={"main" + (open ? " open" : "")}>
           <NavLink to="/buy">Buy</NavLink>
-          <NavLink to="/map">Map</NavLink>
           <NavLink to="/plot-code">Plot Code</NavLink>
-          <NavLink to="/requirement">Buyer Requirement</NavLink>
           <NavLink to="/contact">Contact</NavLink>
           {user && <NavLink to="/favorites">Favorites ({favs.size})</NavLink>}
           {user?.role === "admin" && <NavLink to="/admin">Admin</NavLink>}
@@ -57,8 +53,8 @@ function Layout() {
             <p style={{ maxWidth: 320 }}>Verified residential and commercial plots, searchable by price, facing, size and location. Talk to us directly on call or WhatsApp.</p>
           </div>
           <div><h4>Explore</h4><ul>
-            <li><Link to="/buy">Buy plots</Link></li><li><Link to="/map">Map search</Link></li>
-            <li><Link to="/plot-code">Plot code lookup</Link></li><li><Link to="/requirement">Buyer requirement</Link></li></ul></div>
+            <li><Link to="/buy">Buy plots</Link></li><li><Link to="/buy?view=map">Map search</Link></li>
+            <li><Link to="/plot-code">Plot code lookup</Link></li><li><Link to="/contact?topic=plot">Buyer requirement</Link></li></ul></div>
           <div><h4>Account</h4><ul>
             <li><Link to="/post">Post property</Link></li><li><Link to="/my-listings">My listings</Link></li>
             <li><Link to="/favorites">Favorites</Link></li><li><Link to="/login">Sign in</Link></li></ul></div>
@@ -82,9 +78,9 @@ export default function App() {
         <Route path="buy" element={<Buy />} />
         <Route path="plots/:id" element={<PlotDetail />} />
         <Route path="locations/:village" element={<Location />} />
-        <Route path="map" element={<MapPage />} />
+        <Route path="map" element={<Navigate to="/buy?view=map" replace />} />
         <Route path="plot-code" element={<PlotCode />} />
-        <Route path="requirement" element={<Requirement />} />
+        <Route path="requirement" element={<Navigate to="/contact?topic=plot" replace />} />
         <Route path="contact" element={<Contact />} />
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />
