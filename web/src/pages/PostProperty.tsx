@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, errorText, useGet } from "../api";
 import { Loading } from "../components/bits";
@@ -18,26 +18,50 @@ function PlotForm({ initial, onSave, label, withPhotos }: {
   const [fetchMsg, setFetchMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [fetching, setFetching] = useState(false);
 
+  // Fields filled automatically from APCRDA. A value the seller typed themselves is never overwritten.
+  const autoFilled = useRef<Record<string, string>>({});
+  const lastLookup = useRef("");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
   const setField = (name: string, value: string | number) => {
     const el = formRef.current?.elements.namedItem(name) as HTMLInputElement | null;
-    if (el) el.value = String(value);
+    if (!el) return;
+    if (el.value.trim() === "" || el.value === autoFilled.current[name]) {
+      el.value = String(value);
+      autoFilled.current[name] = String(value);
+    }
   };
-  async function fetchOfficial() {
-    const code = (formRef.current?.elements.namedItem("plotCode") as HTMLInputElement | null)?.value.trim() ?? "";
-    if (!code) { setFetchMsg({ ok: false, text: "Enter the plot code first." }); return; }
+
+  async function fetchOfficial(raw: string) {
+    const code = raw.trim().toUpperCase();
+    if (!code || code === lastLookup.current) return;
+    lastLookup.current = code;
     setFetching(true); setFetchMsg(null);
     try {
       const { plot: p } = await api<ApcrdaResult>("GET", `/apcrda/${encodeURIComponent(code)}`);
-      setField("plotCode", p.plotCode);
+      if (lastLookup.current !== code) return; // the seller has typed a different code since
+      const codeEl = formRef.current?.elements.namedItem("plotCode") as HTMLInputElement | null;
+      if (codeEl) codeEl.value = p.plotCode;
       if (p.village) setField("village", p.village);
       if (p.allottedSqYd) setField("sizeSqYd", Math.round(p.allottedSqYd));
       if (p.center) { setField("lat", p.center.lat.toFixed(6)); setField("lng", p.center.lng.toFixed(6)); }
-      const title = formRef.current?.elements.namedItem("title") as HTMLInputElement | null;
-      if (title && !title.value.trim() && p.allottedSqYd && p.village) title.value = `${Math.round(p.allottedSqYd)} sq.yd plot in ${p.village}`;
-      setFetchMsg({ ok: true, text: `Found in APCRDA records: ${p.village ?? "—"} · ${p.allottedSqYd ?? "?"} sq.yd${p.category ? ` · ${p.category}` : ""}. Village, size and map pin are filled in. Check them before you submit.` });
-    } catch (x) { setFetchMsg({ ok: false, text: errorText(x) }); }
+      if (p.allottedSqYd && p.village) setField("title", `${Math.round(p.allottedSqYd)} sq.yd plot in ${p.village}`);
+      setFetchMsg({ ok: true, text: `Found in APCRDA records: ${p.village ?? "—"} · ${p.allottedSqYd ?? "?"} sq.yd${p.category ? ` · ${p.category}` : ""}. We filled in the village, size and map pin. Please check them before you submit.` });
+    } catch (x) {
+      lastLookup.current = ""; // allow trying again
+      setFetchMsg({ ok: false, text: errorText(x) });
+    }
     setFetching(false);
   }
+  // Looks like 13-535-2974-11-C18. Looking up starts as soon as a full code is typed or pasted.
+  const looksComplete = (c: string) => /^\d{2}-\d{3,4}-\d{3,4}-\d{1,3}-[A-Za-z]\d{1,3}$/.test(c.trim());
+  const onCodeChange = (value: string) => {
+    clearTimeout(timer.current);
+    if (!apcrda.data?.enabled) return;
+    if (!looksComplete(value)) { setFetchMsg(null); return; }
+    timer.current = setTimeout(() => void fetchOfficial(value), 500);
+  };
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -59,8 +83,10 @@ function PlotForm({ initial, onSave, label, withPhotos }: {
   return (
     <form className="stack" onSubmit={submit} ref={formRef}>
       <div><label htmlFor="pf-title">Title</label><input id="pf-title" name="title" required minLength={3} maxLength={120} defaultValue={initial?.title} /></div>
-      <div><label htmlFor="pf-code">Plot code (optional)</label><input id="pf-code" name="plotCode" maxLength={40} defaultValue={initial?.plotCode} placeholder="13-535-2974-11-C18" />
-        {apcrda.data?.enabled && <div className="hint"><button type="button" className="btn alt sm" onClick={fetchOfficial} disabled={fetching}>{fetching ? "Looking up…" : "Fetch details from APCRDA"}</button></div>}
+      <div><label htmlFor="pf-code">Plot code {apcrda.data?.enabled ? "(we fill in the details from APCRDA)" : "(optional)"}</label>
+        <input id="pf-code" name="plotCode" maxLength={40} defaultValue={initial?.plotCode} placeholder="13-535-2974-11-C18" autoCapitalize="characters"
+          onChange={(e) => onCodeChange(e.target.value)} onBlur={(e) => { if (apcrda.data?.enabled && e.target.value.trim()) void fetchOfficial(e.target.value); }} />
+        {fetching && <p className="muted" style={{ marginTop: 6 }}>Looking up the plot…</p>}
         {fetchMsg && <div className={"alert" + (fetchMsg.ok ? " ok" : "")} role="status" style={{ marginTop: 8 }}>{fetchMsg.text}</div>}
       </div>
       <div><label htmlFor="pf-vil">Village / location</label><input id="pf-vil" name="village" required minLength={2} maxLength={60} defaultValue={initial?.village} /></div>
