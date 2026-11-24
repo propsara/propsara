@@ -1,0 +1,14 @@
+{
+  "name": "saraprops",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install --prefix api && npm install --prefix web",
+    "dev": "concurrently -n api,web -c green,cyan \"npm run dev --prefix api\" \"npm run dev --prefix web\"",
+    "build": "npm run build --prefix web",
+    "test": "npm test --prefix api",
+    "typecheck": "npm run typecheck --prefix api && npm run typecheck --prefix web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.0"
+  }
+}

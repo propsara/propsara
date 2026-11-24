@@ -1,0 +1,83 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
+import { useAuth } from "./auth";
+import { SITE, waLink } from "./config";
+import Home from "./pages/Home";
+import Buy from "./pages/Buy";
+import PlotDetail from "./pages/PlotDetail";
+import Location from "./pages/Location";
+import MapPage from "./pages/MapPage";
+import PlotCode from "./pages/PlotCode";
+import Requirement from "./pages/Requirement";
+import Contact from "./pages/Contact";
+import { Login, Register } from "./pages/AuthPages";
+import Favorites from "./pages/Favorites";
+import { PostProperty, EditProperty } from "./pages/PostProperty";
+import MyListings from "./pages/MyListings";
+import Admin from "./pages/Admin";
+
+function Guard({ admin, children }: { admin?: boolean; children: ReactNode }) {
+  const { user, ready } = useAuth();
+  const loc = useLocation();
+  if (!ready) return <div className="wrap" style={{ padding: 40 }}>Loading…</div>;
+  if (!user) return <Navigate to="/login" state={{ from: loc.pathname }} replace />;
+  if (admin && user.role !== "admin") return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
+function Layout() {
+  const { user, logout, favs } = useAuth();
+  const [open, setOpen] = useState(false);
+  const loc = useLocation();
+  useEffect(() => { setOpen(false); window.scrollTo(0, 0); }, [loc.pathname]);
+  return (
+    <>
+      <header className="site"><div className="wrap bar">
+        <Link className="logo" to="/">Sara<span>Props</span></Link>
+        <button className="btn alt sm menu-btn" onClick={() => setOpen(!open)} aria-expanded={open}>Menu</button>
+        <nav className={"main" + (open ? " open" : "")}>
+          <NavLink to="/buy">Buy</NavLink>
+          <NavLink to="/map">Map</NavLink>
+          <NavLink to="/plot-code">Plot Code</NavLink>
+          <NavLink to="/requirement">Buyer Requirement</NavLink>
+          <NavLink to="/contact">Contact</NavLink>
+          {user && <NavLink to="/favorites">Favorites ({favs.size})</NavLink>}
+          {user?.role === "admin" && <NavLink to="/admin">Admin</NavLink>}
+          {user ? (<><NavLink to="/my-listings">My listings</NavLink><button className="link" onClick={logout}>Sign out</button></>)
+            : (<><NavLink to="/login">Sign in</NavLink><NavLink to="/register">Create account</NavLink></>)}
+          <Link className="btn sm" to="/post">Post Property</Link>
+        </nav>
+      </div></header>
+      <main><Outlet /></main>
+      <footer className="site"><div className="wrap">
+        © {new Date().getFullYear()} {SITE.name}. Listings are indicative; verify documents before purchase.
+      </div></footer>
+      <a className="wafab" href={waLink("Hi SaraProps, I'm interested in plots.")} target="_blank" rel="noopener noreferrer">WhatsApp</a>
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route element={<Layout />}>
+        <Route index element={<Home />} />
+        <Route path="buy" element={<Buy />} />
+        <Route path="plots/:id" element={<PlotDetail />} />
+        <Route path="locations/:village" element={<Location />} />
+        <Route path="map" element={<MapPage />} />
+        <Route path="plot-code" element={<PlotCode />} />
+        <Route path="requirement" element={<Requirement />} />
+        <Route path="contact" element={<Contact />} />
+        <Route path="login" element={<Login />} />
+        <Route path="register" element={<Register />} />
+        <Route path="favorites" element={<Guard><Favorites /></Guard>} />
+        <Route path="post" element={<Guard><PostProperty /></Guard>} />
+        <Route path="my-listings" element={<Guard><MyListings /></Guard>} />
+        <Route path="my-listings/:id/edit" element={<Guard><EditProperty /></Guard>} />
+        <Route path="admin" element={<Guard admin><Admin /></Guard>} />
+        <Route path="*" element={<div className="wrap" style={{ padding: 40 }}><h1>Page not found</h1><Link to="/">Back home</Link></div>} />
+      </Route>
+    </Routes>
+  );
+}

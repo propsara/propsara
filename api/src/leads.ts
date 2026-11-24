@@ -1,0 +1,96 @@
+import { Router } from "express";
+import rateLimit from "express-rate-limit";
+import { z } from "zod";
+import type { Db } from "./db.js";
+import type { Config } from "./config.js";
+import { HttpError, parseId, requireAdmin } from "./http.js";
+import { COLS, toPlot } from "./plots.js";
+
+const phone = z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/, "Enter a valid phone number");
+const enquiryInput = z.object({
+  plotId: z.number().int().positive().optional(),
+  name: z.string().trim().min(2).max(80),
+  phone,
+  message: z.string().trim().max(1000).default(""),
+});
+const requirementInput = z.object({
+  name: z.string().trim().min(2).max(80),
+  phone,
+  email: z.union([z.literal(""), z.string().trim().email().max(200)]).default(""),
+  requirement: z.string().trim().min(5).max(1500),
+  budgetMax: z.number().int().positive().nullable().default(null),
+});
+
+export function leadsRouter(db: Db, cfg: Config) {
+  const r = Router();
+  const limiter = cfg.rateLimit
+    ? rateLimit({ windowMs: 60 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false })
+    : (_q: any, _s: any, n: () => void) => n();
+
+  r.post("/enquiries", limiter, async (req, res) => {
+    const d = enquiryInput.parse(req.body);
+    if (d.plotId) {
+      const ok = (await db.query("SELECT 1 FROM plots WHERE id = $1 AND status = 'approved'", [d.plotId])).rows.length;
+      if (!ok) throw new HttpError(404, "Plot not found");
+    }
+    await db.query("INSERT INTO enquiries (plot_id, name, phone, message) VALUES ($1,$2,$3,$4)", [d.plotId ?? null, d.name, d.phone, d.message]);
+    res.status(201).json({ ok: true });
+  });
+
+  r.post("/requirements", limiter, async (req, res) => {
+    const d = requirementInput.parse(req.body);
+    await db.query(
+      "INSERT INTO buyer_requirements (name, phone, email, requirement, budget_max) VALUES ($1,$2,$3,$4,$5)",
+      [d.name, d.phone, d.email, d.requirement, d.budgetMax]);
+    res.status(201).json({ ok: true });
+  });
+
+  return r;
+}
+
+export function adminRouter(db: Db) {
+  const r = Router();
+  r.use(requireAdmin);
+
+  r.get("/stats", async (_req, res) => {
+    const c = async (sql: string) => (await db.query<{ n: number }>(sql)).rows[0].n;
+    res.json({
+      pending: await c("SELECT count(*)::int AS n FROM plots WHERE status = 'pending'"),
+      approved: await c("SELECT count(*)::int AS n FROM plots WHERE status = 'approved'"),
+      users: await c("SELECT count(*)::int AS n FROM users"),
+      enquiries: await c("SELECT count(*)::int AS n FROM enquiries"),
+      requirements: await c("SELECT count(*)::int AS n FROM buyer_requirements"),
+    });
+  });
+
+  r.get("/plots", async (req, res) => {
+    const status = z.enum(["pending", "approved", "rejected"]).optional().parse(req.query.status);
+    const { rows } = status
+      ? await db.query(`SELECT ${COLS} FROM plots WHERE status = $1 ORDER BY created_at DESC`, [status])
+      : await db.query(`SELECT ${COLS} FROM plots ORDER BY created_at DESC`);
+    res.json(rows.map(toPlot));
+  });
+
+  r.patch("/plots/:id/status", async (req, res) => {
+    const id = parseId(req.params.id);
+    const d = z.object({ status: z.enum(["pending", "approved", "rejected"]), badge: z.string().trim().max(30).optional() }).parse(req.body);
+    const { rows } = await db.query(
+      `UPDATE plots SET status = $2, badge = COALESCE($3, badge) WHERE id = $1 RETURNING ${COLS}`, [id, d.status, d.badge ?? null]);
+    if (!rows[0]) throw new HttpError(404, "Plot not found");
+    res.json(toPlot(rows[0]));
+  });
+
+  r.get("/enquiries", async (_req, res) => {
+    const { rows } = await db.query(
+      `SELECT e.id, e.plot_id, p.title AS plot_title, e.name, e.phone, e.message, e.created_at
+       FROM enquiries e LEFT JOIN plots p ON p.id = e.plot_id ORDER BY e.created_at DESC LIMIT 200`);
+    res.json(rows.map((x: any) => ({ id: x.id, plotId: x.plot_id, plotTitle: x.plot_title, name: x.name, phone: x.phone, message: x.message, createdAt: x.created_at })));
+  });
+
+  r.get("/requirements", async (_req, res) => {
+    const { rows } = await db.query("SELECT * FROM buyer_requirements ORDER BY created_at DESC LIMIT 200");
+    res.json(rows.map((x: any) => ({ id: x.id, name: x.name, phone: x.phone, email: x.email, requirement: x.requirement, budgetMax: x.budget_max == null ? null : Number(x.budget_max), createdAt: x.created_at })));
+  });
+
+  return r;
+}

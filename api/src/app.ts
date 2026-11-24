@@ -1,0 +1,32 @@
+import express from "express";
+import cors from "cors";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
+import type { Db } from "./db.js";
+import type { Config } from "./config.js";
+import { authMiddleware, errorHandler } from "./http.js";
+import { authRouter } from "./auth.js";
+import { plotsRouter } from "./plots.js";
+import { adminRouter, leadsRouter } from "./leads.js";
+
+export function createApp(db: Db, cfg: Config) {
+  const app = express();
+  app.use(helmet());
+  app.use(cors({ origin: cfg.corsOrigin.split(","), credentials: false }));
+  app.use(express.json({ limit: "100kb" }));
+  app.use(authMiddleware(cfg.jwtSecret));
+
+  app.get("/api/health", (_req, res) => res.json({ ok: true }));
+
+  const authLimiter = cfg.rateLimit
+    ? rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false })
+    : (_q: any, _s: any, n: () => void) => n();
+  app.use("/api/auth", authLimiter, authRouter(db, cfg));
+  app.use("/api", plotsRouter(db));
+  app.use("/api", leadsRouter(db, cfg));
+  app.use("/api/admin", adminRouter(db));
+
+  app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));
+  app.use(errorHandler);
+  return app;
+}

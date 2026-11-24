@@ -1,0 +1,61 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { api, errorText, useGet } from "../api";
+import { Loading } from "../components/bits";
+import { inr, type Plot, type Status } from "../types";
+
+interface Stats { pending: number; approved: number; users: number; enquiries: number; requirements: number }
+interface Enquiry { id: number; plotId: number | null; plotTitle: string | null; name: string; phone: string; message: string; createdAt: string }
+interface Req { id: number; name: string; phone: string; email: string; requirement: string; budgetMax: number | null; createdAt: string }
+type Tab = "pending" | "approved" | "rejected" | "enquiries" | "requirements";
+
+const date = (s: string) => new Date(s).toLocaleString();
+
+export default function Admin() {
+  const [tab, setTab] = useState<Tab>("pending");
+  const [err, setErr] = useState("");
+  const stats = useGet<Stats>("/admin/stats");
+  const isPlots = tab === "pending" || tab === "approved" || tab === "rejected";
+  const plots = useGet<Plot[]>(isPlots ? `/admin/plots?status=${tab}` : null);
+  const enquiries = useGet<Enquiry[]>(tab === "enquiries" ? "/admin/enquiries" : null);
+  const reqs = useGet<Req[]>(tab === "requirements" ? "/admin/requirements" : null);
+
+  async function setStatus(p: Plot, status: Status) {
+    try { await api("PATCH", `/admin/plots/${p.id}/status`, { status }); plots.reload(); stats.reload(); }
+    catch (x) { setErr(errorText(x)); }
+  }
+
+  const tabs: [Tab, string][] = [["pending", `Pending (${stats.data?.pending ?? "…"})`], ["approved", `Approved (${stats.data?.approved ?? "…"})`],
+    ["rejected", "Rejected"], ["enquiries", `Enquiries (${stats.data?.enquiries ?? "…"})`], ["requirements", `Requirements (${stats.data?.requirements ?? "…"})`]];
+
+  return (
+    <section><div className="wrap">
+      <h1>Admin</h1>
+      <div className="tabs">{tabs.map(([k, l]) => <button key={k} className={"chip" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{l}</button>)}</div>
+      {err && <div className="alert">{err}</div>}
+
+      {isPlots && (!plots.data ? <Loading error={plots.error} /> : plots.data.length === 0 ? <p className="muted">Nothing here.</p> : (
+        <table><thead><tr><th>Listing</th><th>Village</th><th>Price</th><th>Posted</th><th /></tr></thead>
+          <tbody>{plots.data.map((p) => (
+            <tr key={p.id}>
+              <td><Link to={`/plots/${p.id}`}>{p.title}</Link><div className="muted">{p.plotCode}</div></td>
+              <td>{p.village}</td><td>{inr(p.totalPrice)}</td><td>{date(p.createdAt)}</td>
+              <td style={{ whiteSpace: "nowrap" }}>
+                {p.status !== "approved" && <button className="btn sm" onClick={() => setStatus(p, "approved")}>Approve</button>}{" "}
+                {p.status !== "rejected" && <button className="btn danger sm" onClick={() => setStatus(p, "rejected")}>Reject</button>}</td>
+            </tr>))}</tbody></table>))}
+
+      {tab === "enquiries" && (!enquiries.data ? <Loading error={enquiries.error} /> : enquiries.data.length === 0 ? <p className="muted">No enquiries yet.</p> : (
+        <table><thead><tr><th>When</th><th>Name</th><th>Phone</th><th>Plot</th><th>Message</th></tr></thead>
+          <tbody>{enquiries.data.map((e) => (
+            <tr key={e.id}><td>{date(e.createdAt)}</td><td>{e.name}</td><td><a href={`tel:${e.phone}`}>{e.phone}</a></td>
+              <td>{e.plotId ? <Link to={`/plots/${e.plotId}`}>{e.plotTitle}</Link> : "General"}</td><td>{e.message}</td></tr>))}</tbody></table>))}
+
+      {tab === "requirements" && (!reqs.data ? <Loading error={reqs.error} /> : reqs.data.length === 0 ? <p className="muted">No buyer requirements yet.</p> : (
+        <table><thead><tr><th>When</th><th>Name</th><th>Contact</th><th>Budget</th><th>Requirement</th></tr></thead>
+          <tbody>{reqs.data.map((r) => (
+            <tr key={r.id}><td>{date(r.createdAt)}</td><td>{r.name}</td><td><a href={`tel:${r.phone}`}>{r.phone}</a><div className="muted">{r.email}</div></td>
+              <td>{r.budgetMax ? inr(r.budgetMax) : "—"}</td><td>{r.requirement}</td></tr>))}</tbody></table>))}
+    </div></section>
+  );
+}

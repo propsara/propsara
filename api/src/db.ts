@@ -1,0 +1,85 @@
+import { mkdirSync } from "node:fs";
+import pg from "pg";
+import { PGlite } from "@electric-sql/pglite";
+
+export interface Db {
+  query<T = any>(text: string, params?: unknown[]): Promise<{ rows: T[] }>;
+  exec(sql: string): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** Neon/Postgres when a URL is given, otherwise embedded Postgres (PGlite). */
+export async function openDb(databaseUrl?: string, dataDir?: string): Promise<Db> {
+  if (databaseUrl) {
+    const pool = new pg.Pool({ connectionString: databaseUrl, max: 10 });
+    return {
+      query: (text, params) => pool.query(text, params as any[]) as any,
+      exec: async (sql) => void (await pool.query(sql)),
+      close: () => pool.end(),
+    };
+  }
+  if (dataDir) mkdirSync(dataDir, { recursive: true });
+  const lite = new PGlite(dataDir);
+  await lite.waitReady;
+  return {
+    query: (text, params) => lite.query(text, params as any[]) as any,
+    exec: async (sql) => void (await lite.exec(sql)),
+    close: () => lite.close(),
+  };
+}
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id SERIAL PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS plots (
+  id SERIAL PRIMARY KEY,
+  owner_id INT REFERENCES users(id) ON DELETE SET NULL,
+  plot_code TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  village TEXT NOT NULL,
+  type TEXT NOT NULL,
+  facing TEXT NOT NULL,
+  size_sq_yd INT NOT NULL,
+  price_per_sq_yd INT NOT NULL,
+  landmark TEXT NOT NULL DEFAULT '',
+  lat DOUBLE PRECISION,
+  lng DOUBLE PRECISION,
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  badge TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS plots_status_idx ON plots(status, created_at DESC);
+CREATE TABLE IF NOT EXISTS favorites (
+  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  plot_id INT NOT NULL REFERENCES plots(id) ON DELETE CASCADE,
+  PRIMARY KEY (user_id, plot_id)
+);
+CREATE TABLE IF NOT EXISTS enquiries (
+  id SERIAL PRIMARY KEY,
+  plot_id INT REFERENCES plots(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  message TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS buyer_requirements (
+  id SERIAL PRIMARY KEY,
+  name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  requirement TEXT NOT NULL,
+  budget_max BIGINT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+`;
+
+export async function migrate(db: Db): Promise<void> {
+  await db.exec(SCHEMA);
+}
