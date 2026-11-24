@@ -201,3 +201,10 @@ fieldset.docs{border:1.5px solid var(--line);border-radius:12px;padding:12px 14p
 fieldset.docs legend{font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:0 6px}
 .checkrow{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:.95rem;font-weight:500;text-transform:none;letter-spacing:0;color:var(--fg)}
 .hint{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+
+/* Map pin and layer toggle */
+.sp-pin{background:none;border:0}
+.sp-pin svg{display:block;filter:drop-shadow(0 4px 5px rgba(0,0,0,.4));transition:transform .15s;transform-origin:50% 95%}
+.sp-pin:hover svg{transform:scale(1.12)}
+.sp-layer-ctl{display:flex;gap:4px;align-items:center;padding:6px 10px;background:#fff;color:#0c1c26;font:600 .8rem var(--font);cursor:pointer;border-radius:8px}
+.sp-layer-ctl input{width:auto;margin:0}

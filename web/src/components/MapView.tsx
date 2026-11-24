@@ -2,12 +2,26 @@ import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import icon from "leaflet/dist/images/marker-icon.png";
-import icon2x from "leaflet/dist/images/marker-icon-2x.png";
-import shadow from "leaflet/dist/images/marker-shadow.png";
+import { useGet } from "../api";
 import { inr, type Plot } from "../types";
 
-L.Icon.Default.mergeOptions({ iconUrl: icon, iconRetinaUrl: icon2x, shadowUrl: shadow });
+// Brand pin drawn in SVG, so there are no image files to fail to load.
+const PIN_SVG = `<svg viewBox="0 0 38 48" width="38" height="48" aria-hidden="true">
+  <defs><linearGradient id="spPinG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6e3a0"/><stop offset="1" stop-color="#c9962c"/></linearGradient></defs>
+  <path d="M19 1.5C9.9 1.5 2.5 8.7 2.5 17.6 2.5 29.8 19 46 19 46s16.5-16.2 16.5-28.4C35.5 8.7 28.1 1.5 19 1.5z" fill="url(#spPinG)" stroke="#7a5a17" stroke-width="1.5"/>
+  <path d="M19 9.5l7.2 6.3V24h-4.6v-5h-5.2v5h-4.6v-8.2z" fill="#0b2f3a"/></svg>`;
+const pinIcon = L.divIcon({ className: "sp-pin", html: PIN_SVG, iconSize: [38, 48], iconAnchor: [19, 46], popupAnchor: [0, -42] });
+
+const MERC = 20037508.342789244;
+/** APCRDA's LPS plot layer, drawn from their map service as transparent tiles. */
+class ApcrdaTiles extends L.TileLayer {
+  constructor(private service: string, private layerId: number, options?: L.TileLayerOptions) { super("", options); }
+  getTileUrl(c: L.Coords): string {
+    const res = (2 * MERC) / (256 * 2 ** c.z);
+    const minx = -MERC + c.x * 256 * res, maxy = MERC - c.y * 256 * res;
+    return `${this.service}/export?bbox=${minx},${maxy - 256 * res},${minx + 256 * res},${maxy}&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&layers=show:${this.layerId}&f=image`;
+  }
+}
 
 export interface Bounds { minLat: number; maxLat: number; minLng: number; maxLng: number }
 
@@ -28,6 +42,7 @@ export default function MapView({ plots, fit = true, onMove, height = 380, polyg
   const moveCb = useRef(onMove);
   moveCb.current = onMove;
   const navigate = useNavigate();
+  const apcrda = useGet<{ enabled: boolean; mapService?: string; layerId?: number }>("/apcrda/status");
 
   useEffect(() => {
     const m = L.map(el.current!).setView([16.51, 80.52], 11);
@@ -55,10 +70,31 @@ export default function MapView({ plots, fit = true, onMove, height = 380, polyg
       const info = document.createElement("div");
       info.textContent = `${inr(p.totalPrice)} · ${p.sizeSqYd} sq.yd · ${p.village}`;
       pop.append(a, info);
-      L.marker([p.lat!, p.lng!]).addTo(g).bindPopup(pop);
+      L.marker([p.lat!, p.lng!], { icon: pinIcon }).addTo(g).bindPopup(pop);
     }
     if (fit && pts.length) m.fitBounds(pts.map((p) => [p.lat!, p.lng!] as [number, number]), { padding: [30, 30], maxZoom: 15 });
   }, [plots, fit, navigate]);
+
+  // Optional toggle for APCRDA's plot boundaries, shown only when the APCRDA integration is enabled.
+  const service = apcrda.data?.enabled ? apcrda.data.mapService : undefined;
+  const layerId = apcrda.data?.layerId;
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !service || layerId === undefined) return;
+    const tiles = new ApcrdaTiles(service, layerId, { minZoom: 14, maxZoom: 19, opacity: 0.85, attribution: "LPS plots: APCRDA GIS", zIndex: 350 });
+    const ctl = new L.Control({ position: "topright" });
+    ctl.onAdd = () => {
+      const box = L.DomUtil.create("label", "sp-layer-ctl leaflet-bar");
+      const cb = L.DomUtil.create("input", "", box) as HTMLInputElement;
+      cb.type = "checkbox";
+      L.DomUtil.create("span", "", box).textContent = " APCRDA LPS plots (zoom in)";
+      L.DomEvent.disableClickPropagation(box);
+      cb.onchange = () => { cb.checked ? tiles.addTo(m) : tiles.remove(); };
+      return box;
+    };
+    ctl.addTo(m);
+    return () => { tiles.remove(); ctl.remove(); };
+  }, [service, layerId]);
 
   useEffect(() => {
     const m = map.current;

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api, errorText, useGet } from "../api";
 import MapView from "../components/MapView";
 import PlotCard from "../components/PlotCard";
+import { apcrdaViewerLink } from "../config";
 import { convert, fmtNum } from "../units";
 import { inr, type ApcrdaResult, type Plot } from "../types";
 
@@ -78,7 +79,10 @@ export default function PlotCode() {
                     <dd key={d + "d"}>{v ? (isPlot ? <button className="link" onClick={() => jump(v)}>{v}</button> : v) : "—"}</dd></>);
                 })}
               </dl>
-              <div className="hint">{p.mapsLink && <a className="btn alt sm" href={p.mapsLink} target="_blank" rel="noopener noreferrer">Open in Google Maps</a>}</div>
+              <div className="hint">
+                {p.center && <a className="btn alt sm" href={apcrdaViewerLink(p.center.lat, p.center.lng)} target="_blank" rel="noopener noreferrer">Open in APCRDA interactive map</a>}
+                {p.mapsLink && <a className="btn alt sm" href={p.mapsLink} target="_blank" rel="noopener noreferrer">Open in Google Maps</a>}
+              </div>
               <p className="muted" style={{ marginTop: 12 }}>Source: APCRDA GIS map. Indicative only and may not be current. Always confirm the plot, its allottee and its status with APCRDA and a local advocate before you pay.</p>
             </div>
             <div>

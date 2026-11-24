@@ -7,7 +7,7 @@ import MapView from "../components/MapView";
 import PlotArt from "../components/PlotArt";
 import PlotCard from "../components/PlotCard";
 import { SizeUnits, Trust } from "../components/Trust";
-import { SITE, waLink } from "../config";
+import { SITE, apcrdaViewerLink, waLink } from "../config";
 import { DOC_KEYS, DOC_LABELS, inr, type DocKey, type Plot } from "../types";
 
 function Gallery({ plot }: { plot: Plot }) {
@@ -93,6 +93,7 @@ export default function PlotDetail() {
             <h2 style={{ marginTop: 24 }}>Location</h2>
             <MapView plots={[p]} height={300} />
             <p className="muted">Map pin is indicative. Contact us for the exact boundary.</p>
+            <a className="btn alt sm" href={apcrdaViewerLink(p.lat, p.lng)} target="_blank" rel="noopener noreferrer">Open in APCRDA interactive map</a>
           </>)}
         </div>
         <aside className="panel">

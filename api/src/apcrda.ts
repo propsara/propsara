@@ -123,7 +123,12 @@ export function apcrdaRouter(db: Db, cfg: Config) {
     ? rateLimit({ windowMs: 60 * 60 * 1000, limit: 40, standardHeaders: true, legacyHeaders: false })
     : (_q: unknown, _s: unknown, n: () => void) => n();
 
-  r.get("/status", (_req, res) => res.json({ enabled: cfg.apcrdaLookup }));
+  // The map service URL is public; the browser uses it to draw the LPS plot layer.
+  const layer = /^(.*)\/(\d+)\/?$/.exec(cfg.apcrdaBase);
+  r.get("/status", (_req, res) => res.json({
+    enabled: cfg.apcrdaLookup,
+    ...(layer && { mapService: layer[1], layerId: Number(layer[2]) }),
+  }));
 
   r.get("/:code", limiter, async (req, res) => {
     if (!cfg.apcrdaLookup) throw new HttpError(503, "APCRDA plot lookup is not enabled");

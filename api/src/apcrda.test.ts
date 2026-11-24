@@ -49,7 +49,10 @@ after(async () => { app.close(); upstream.close(); await db.close(); });
 const get = async (path: string) => { const r = await fetch(base + path); const t = await r.text(); return { status: r.status, body: t ? JSON.parse(t) : null }; };
 
 test("looks up a plot by code, never requests personal fields, and caches", async () => {
-  assert.equal((await get("/apcrda/status")).body.enabled, true);
+  const st = (await get("/apcrda/status")).body;
+  assert.equal(st.enabled, true);
+  assert.equal(st.layerId, 7);
+  assert.match(st.mapService, /\/MapServer$/);
   assert.equal((await get("/apcrda/bad%27%3Bdrop")).status, 400);
   assert.equal((await get("/apcrda/ab")).status, 400);
   assert.equal(upstreamHits, 0);
