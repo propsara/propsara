@@ -1,0 +1,97 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { openDb, migrate, type Db } from "./db.js";
+import { createApp } from "./app.js";
+import type { Config } from "./config.js";
+
+// A fake of APCRDA's ArcGIS layer. Never talks to the real service.
+const REAL_LIKE = {
+  attributes: {
+    plot_code: "13-535-2974-11-C18", plot_no: 11, plot_categ: "C18", alloted_ex: 1000, polylength: 104.972766, polywidth: 85.713544,
+    village: "Thullur", lpsvillage: "Thullur", sector: 119, colony: 535, block: 2974, township: 13,
+    regcode_n: "13-119-535-2974-10-C18", regcode_e: "15.6 mtr Road", regcode_s: "13-119-535-2974-12-C18", regcode_w: "13-119-535-2974-3-C18",
+    farmer_n: "MUST NOT LEAK", regcode: "SECRET-REG",
+  },
+  geometry: { rings: [[[80.4545, 16.5033], [80.4547, 16.5033], [80.4547, 16.5036], [80.4545, 16.5036], [80.4545, 16.5033]]] },
+};
+let upstream: Server, upstreamHits = 0, lastQuery: URLSearchParams;
+let app: Server, base: string, db: Db;
+const cfg: Config = {
+  port: 0, pgliteDir: "", jwtSecret: "t", corsOrigin: "http://localhost", rateLimit: false, seedSamples: false,
+  apcrdaLookup: true, apcrdaBase: "",
+};
+
+before(async () => {
+  upstream = createServer((req, res) => {
+    upstreamHits++;
+    lastQuery = new URL(req.url!, "http://x").searchParams;
+    const where = lastQuery.get("where") ?? "";
+    res.setHeader("content-type", "application/json");
+    if (where.includes("55-555-5555-55-E55")) return void res.end(JSON.stringify({ error: { code: 500, message: "boom" } }));
+    if (where.includes("13-535-2974-11-C18")) {
+      // Mirror a careless server: it would return the personal fields if they were requested.
+      const wanted = (lastQuery.get("outFields") ?? "").split(",");
+      const attributes = Object.fromEntries(Object.entries(REAL_LIKE.attributes).filter(([k]) => wanted.includes(k)));
+      return void res.end(JSON.stringify({ features: [{ attributes, geometry: REAL_LIKE.geometry }] }));
+    }
+    res.end(JSON.stringify({ features: [] }));
+  }).listen(0);
+  cfg.apcrdaBase = `http://localhost:${(upstream.address() as AddressInfo).port}/MapServer/7`;
+  db = await openDb(undefined, undefined);
+  await migrate(db);
+  app = createApp(db, cfg).listen(0);
+  base = `http://localhost:${(app.address() as AddressInfo).port}/api`;
+});
+after(async () => { app.close(); upstream.close(); await db.close(); });
+
+const get = async (path: string) => { const r = await fetch(base + path); const t = await r.text(); return { status: r.status, body: t ? JSON.parse(t) : null }; };
+
+test("looks up a plot by code, never requests personal fields, and caches", async () => {
+  assert.equal((await get("/apcrda/status")).body.enabled, true);
+  assert.equal((await get("/apcrda/bad%27%3Bdrop")).status, 400);
+  assert.equal((await get("/apcrda/ab")).status, 400);
+  assert.equal(upstreamHits, 0);
+
+  const r = await get("/apcrda/13-535-2974-11-c18"); // lower case input is normalised
+  assert.equal(r.status, 200);
+  assert.equal(lastQuery.get("where"), "plot_code='13-535-2974-11-C18'");
+  const asked = (lastQuery.get("outFields") ?? "").split(",");
+  assert.ok(!asked.includes("farmer_n") && !asked.includes("regcode"), "personal fields must not be requested");
+  assert.equal(lastQuery.get("outSR"), "4326");
+
+  const p = r.body.plot;
+  assert.equal(p.plotCode, "13-535-2974-11-C18");
+  assert.equal(p.village, "Thullur");
+  assert.equal(p.allottedSqYd, 1000);
+  assert.equal(p.lengthFt, 105);
+  assert.deepEqual(p.neighbours, { north: "13-119-535-2974-10-C18", east: "15.6 mtr Road", south: "13-119-535-2974-12-C18", west: "13-119-535-2974-3-C18" });
+  assert.deepEqual(p.boundary[0], [16.5033, 80.4545]); // [lat, lng]
+  assert.ok(Math.abs(p.center.lat - 16.50345) < 1e-4 && Math.abs(p.center.lng - 80.4546) < 1e-4);
+  assert.match(p.mapsLink, /^https:\/\/www\.google\.com\/maps\?q=16\.50/);
+  assert.ok(!JSON.stringify(r.body).includes("MUST NOT LEAK") && !JSON.stringify(r.body).includes("SECRET-REG"));
+  assert.equal(r.body.cached, false);
+
+  const before = upstreamHits;
+  const again = await get("/apcrda/13-535-2974-11-C18");
+  assert.equal(again.body.cached, true);
+  assert.equal(upstreamHits, before, "second lookup is served from the cache");
+});
+
+test("maps upstream failures to clear errors", async () => {
+  assert.equal((await get("/apcrda/99-999-9999-99-X99")).status, 404);
+  assert.equal((await get("/apcrda/55-555-5555-55-E55")).status, 502);
+  const down = createApp(db, { ...cfg, apcrdaBase: "http://localhost:1/MapServer/7" }).listen(0);
+  const r = await fetch(`http://localhost:${(down.address() as AddressInfo).port}/api/apcrda/13-535-2974-11-C18-X`);
+  assert.equal(r.status, 504);
+  down.close();
+});
+
+test("is off unless enabled", async () => {
+  const off = createApp(db, { ...cfg, apcrdaLookup: false }).listen(0);
+  const port = (off.address() as AddressInfo).port;
+  assert.equal((await (await fetch(`http://localhost:${port}/api/apcrda/status`)).json()).enabled, false);
+  assert.equal((await fetch(`http://localhost:${port}/api/apcrda/13-535-2974-11-C18`)).status, 503);
+  off.close();
+});

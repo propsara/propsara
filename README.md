@@ -57,6 +57,16 @@ Admin: `PATCH /admin/plots/:id/verification`, `GET /admin/alerts`, `PATCH /admin
 
 New listings from regular users start as `pending` and appear publicly only after an admin approves them. Editing a listing sends it back to review.
 
+## APCRDA plot-code lookup
+
+`GET /api/apcrda/:code` reads one plot from APCRDA's public GIS map service (`gis.apcrda.org`) and returns the village, plot number and category, township/sector/colony/block, allotted extent (sq.yd), dimensions, the four neighbours, and the boundary. The Plot Code page shows it with the boundary on a map, and the Post property form can fill itself from it.
+
+- **Off by default.** Set `APCRDA_LOOKUP=true` to enable it. `APCRDA_BASE` overrides the service URL.
+- **No personal data.** The service also holds farmer names and registration codes. The API requests an explicit list of non-personal fields only, and never stores or returns those.
+- **Gentle on their server:** single-plot lookups on demand only, results cached for 24 hours in the database, and 40 lookups per hour per visitor.
+- The data is indicative. The site tells buyers to confirm with APCRDA and a local advocate.
+- Make sure you are allowed to use the service this way before you enable it in production.
+
 ## Deploy to Vercel
 
 One Vercel project with two services (see `vercel.json`), plus a Neon database. Both are served from one domain: `/api/*` goes to the Express service (`api/`) and everything else to the Vite app (`web/`), so no CORS or API URL setup is needed.

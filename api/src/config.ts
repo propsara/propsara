@@ -23,6 +23,9 @@ export interface Config {
   adminPassword?: string;
   rateLimit: boolean;
   seedSamples: boolean;
+  /** Plot-code lookup against APCRDA's public GIS service. Off unless explicitly enabled. */
+  apcrdaLookup: boolean;
+  apcrdaBase: string;
 }
 
 export function loadConfig(): Config {
@@ -37,6 +40,8 @@ export function loadConfig(): Config {
     adminPassword: process.env.ADMIN_PASSWORD || undefined,
     rateLimit: true,
     // Sample listings are for local development; opt in explicitly in production.
+    apcrdaLookup: process.env.APCRDA_LOOKUP === "true",
+    apcrdaBase: process.env.APCRDA_BASE || "https://gis.apcrda.org/server/rest/services/APCRDAGIS/ONLINEGISMAP/MapServer/7",
     seedSamples: process.env.SEED_SAMPLES ? process.env.SEED_SAMPLES === "true" : !prod,
   };
 }

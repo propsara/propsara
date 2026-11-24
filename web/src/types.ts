@@ -52,3 +52,12 @@ export const DOC_LABELS: Record<DocKey, string> = {
 export const DOC_KEYS = Object.keys(DOC_LABELS) as DocKey[];
 
 export interface SavedSearch { id: number; name: string; phone: string; newCount: number; query: Record<string, string | number | undefined> }
+
+export interface ApcrdaPlot {
+  plotCode: string; plotNo: number | null; category: string | null; village: string | null;
+  township: number | null; sector: number | null; colony: number | null; block: number | null;
+  allottedSqYd: number | null; lengthFt: number | null; widthFt: number | null;
+  neighbours: { north: string | null; east: string | null; south: string | null; west: string | null };
+  boundary: [number, number][]; center: { lat: number; lng: number } | null; mapsLink: string | null; source: "APCRDA GIS";
+}
+export interface ApcrdaResult { plot: ApcrdaPlot; fetchedAt: string; cached: boolean }

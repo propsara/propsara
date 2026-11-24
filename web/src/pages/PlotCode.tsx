@@ -1,67 +1,125 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { api, errorText } from "../api";
+import { api, errorText, useGet } from "../api";
+import MapView from "../components/MapView";
 import PlotCard from "../components/PlotCard";
-import { inr, type Plot } from "../types";
+import { convert, fmtNum } from "../units";
+import { inr, type ApcrdaResult, type Plot } from "../types";
 
-interface Result {
+interface Listing {
   plot: Plot;
   village: { village: string; count: number; avgPricePerSqYd: number; minTotal: number; maxTotal: number };
   nearby: (Plot & { distanceKm: number })[];
 }
 
+const STATUS_ERR = new Set([503]);
+
 export default function PlotCode() {
+  const status = useGet<{ enabled: boolean }>("/apcrda/status");
+  const apcrdaOn = status.data?.enabled ?? false;
   const [code, setCode] = useState("");
-  const [res, setRes] = useState<Result | null>(null);
-  const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [official, setOfficial] = useState<ApcrdaResult | null>(null);
+  const [listing, setListing] = useState<Listing | null>(null);
+  const [notes, setNotes] = useState<string[]>([]);
 
-  async function lookup(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true); setErr(""); setRes(null);
-    try { setRes(await api<Result>("GET", `/plot-code/${encodeURIComponent(code.trim())}`)); }
-    catch (x) { setErr(errorText(x)); }
-    finally { setBusy(false); }
+  async function run(c: string) {
+    const q = encodeURIComponent(c.trim());
+    setBusy(true); setOfficial(null); setListing(null); setNotes([]);
+    const [o, l] = await Promise.allSettled([
+      apcrdaOn ? api<ApcrdaResult>("GET", `/apcrda/${q}`) : Promise.reject(new Error("off")),
+      api<Listing>("GET", `/plot-code/${q}`),
+    ]);
+    const msgs: string[] = [];
+    if (o.status === "fulfilled") setOfficial(o.value);
+    else if (apcrdaOn && !STATUS_ERR.has((o.reason as { status?: number }).status ?? 0)) msgs.push(`APCRDA records: ${errorText(o.reason)}`);
+    if (l.status === "fulfilled") setListing(l.value);
+    else if (o.status !== "fulfilled") msgs.push(apcrdaOn ? "" : errorText(l.reason));
+    if (l.status === "rejected" && o.status === "fulfilled") msgs.push("This plot is not listed for sale on SaraProps yet.");
+    setNotes(msgs.filter(Boolean));
+    setBusy(false);
   }
+  function lookup(e: FormEvent) { e.preventDefault(); void run(code); }
+  const jump = (c: string) => { setCode(c); void run(c); window.scrollTo({ top: 0, behavior: "smooth" }); };
 
+  const p = official?.plot;
   return (
     <section><div className="wrap">
       <div className="narrow">
-      <h1>Plot code lookup</h1>
-      <p className="muted">Enter a plot code (for example <code>SP-MAN-1000</code>) to see its details, area price context and nearby plots.</p>
-      <form className="stack" onSubmit={lookup}>
-        <div><label htmlFor="pc">Plot code</label><input id="pc" value={code} onChange={(e) => setCode(e.target.value)} required maxLength={40} /></div>
-        <button className="btn" disabled={busy}>{busy ? "Searching…" : "Search"}</button>
-      </form>
-      {err && <div className="alert" style={{ marginTop: 16 }}>{err}</div>}
+        <h1>Plot code lookup</h1>
+        <p className="muted">Enter an LPS plot code (for example <code>13-535-2974-11-C18</code>) to see its official details{apcrdaOn ? " from APCRDA's GIS records" : ""}, price context and nearby plots.</p>
+        <form className="stack" onSubmit={lookup}>
+          <div><label htmlFor="pc">Plot code</label><input id="pc" value={code} onChange={(e) => setCode(e.target.value)} required maxLength={40} placeholder="13-535-2974-11-C18" autoCapitalize="characters" /></div>
+          <button className="btn" disabled={busy}>{busy ? "Searching…" : "Search"}</button>
+        </form>
+        {notes.map((n) => <div key={n} className="alert" style={{ marginTop: 16 }}>{n}</div>)}
       </div>
-      {res && (<div style={{ marginTop: 24 }}>
-        <div className="two">
-          <div className="panel">
-            <h2>{res.plot.title}</h2>
-            <dl className="kv">
-              <dt>Plot code</dt><dd>{res.plot.plotCode}</dd>
-              <dt>Location</dt><dd>{res.plot.village}{res.plot.landmark ? ` · ${res.plot.landmark}` : ""}</dd>
-              <dt>Area</dt><dd>{res.plot.sizeSqYd} sq.yd · {res.plot.facing} facing</dd>
-              <dt>Price</dt><dd>{inr(res.plot.totalPrice)} (₹{res.plot.pricePerSqYd.toLocaleString("en-IN")}/sq.yd)</dd>
-            </dl>
-            <p><Link className="btn" to={`/plots/${res.plot.id}`}>View listing</Link></p>
-          </div>
-          <div className="panel">
-            <h3>{res.village.village} price context</h3>
-            <dl className="kv">
-              <dt>Listings</dt><dd>{res.village.count}</dd>
-              <dt>Average</dt><dd>₹{res.village.avgPricePerSqYd.toLocaleString("en-IN")}/sq.yd</dd>
-              <dt>Range</dt><dd>{inr(res.village.minTotal)} – {inr(res.village.maxTotal)}</dd>
-              <dt>This plot vs avg</dt><dd>{Math.round((res.plot.pricePerSqYd / res.village.avgPricePerSqYd - 1) * 100)}%</dd>
-            </dl>
+
+      {p && (
+        <div style={{ marginTop: 24 }}>
+          <div className="two">
+            <div className="panel">
+              <span className="pill approved">From APCRDA records</span>
+              <h2 style={{ marginTop: 8 }}>{p.plotCode}</h2>
+              <dl className="kv">
+                <dt>Village</dt><dd>{p.village ?? "—"}</dd>
+                <dt>Plot number</dt><dd>{p.plotNo ?? "—"}{p.category ? ` · category ${p.category}` : ""}</dd>
+                <dt>Township · sector · colony · block</dt><dd>{[p.township, p.sector, p.colony, p.block].map((x) => x ?? "—").join(" · ")}</dd>
+                <dt>Allotted extent</dt><dd>{p.allottedSqYd != null ? `${fmtNum(p.allottedSqYd)} sq.yd` : "—"}</dd>
+                {p.allottedSqYd != null && <><dt>In other units</dt><dd>{fmtNum(convert(p.allottedSqYd, "sqyd", "sqft"))} sq.ft · {fmtNum(convert(p.allottedSqYd, "sqyd", "cent"))} cents</dd></>}
+                <dt>Dimensions</dt><dd>{p.lengthFt != null && p.widthFt != null ? `${p.lengthFt} ft × ${p.widthFt} ft (approx.)` : "—"}</dd>
+              </dl>
+              <h3 style={{ marginTop: 16 }}>Boundaries (neighbours)</h3>
+              <dl className="kv">
+                {(["north", "east", "south", "west"] as const).map((d) => {
+                  const v = p.neighbours[d];
+                  const isPlot = !!v && /^[0-9A-Z-]{8,}$/i.test(v) && /\d/.test(v);
+                  return (<><dt key={d + "t"} style={{ textTransform: "capitalize" }}>{d}</dt>
+                    <dd key={d + "d"}>{v ? (isPlot ? <button className="link" onClick={() => jump(v)}>{v}</button> : v) : "—"}</dd></>);
+                })}
+              </dl>
+              <div className="hint">{p.mapsLink && <a className="btn alt sm" href={p.mapsLink} target="_blank" rel="noopener noreferrer">Open in Google Maps</a>}</div>
+              <p className="muted" style={{ marginTop: 12 }}>Source: APCRDA GIS map. Indicative only and may not be current. Always confirm the plot, its allottee and its status with APCRDA and a local advocate before you pay.</p>
+            </div>
+            <div>
+              {p.boundary.length > 2 ? <MapView plots={[]} polygon={p.boundary} height={360} fit={false} />
+                : <div className="panel muted">No boundary available for this plot.</div>}
+            </div>
           </div>
         </div>
-        {res.nearby.length > 0 && (<>
-          <h2 style={{ marginTop: 24 }}>Nearby plots</h2>
-          <div className="grid">{res.nearby.map((n) => <PlotCard key={n.id} plot={n} distanceKm={n.distanceKm} />)}</div>
-        </>)}
-      </div>)}
+      )}
+
+      {listing && (
+        <div style={{ marginTop: 24 }}>
+          <div className="two">
+            <div className="panel">
+              <span className="pill">Listed on SaraProps</span>
+              <h2 style={{ marginTop: 8 }}>{listing.plot.title}</h2>
+              <dl className="kv">
+                <dt>Plot code</dt><dd>{listing.plot.plotCode}</dd>
+                <dt>Location</dt><dd>{listing.plot.village}{listing.plot.landmark ? ` · ${listing.plot.landmark}` : ""}</dd>
+                <dt>Area</dt><dd>{listing.plot.sizeSqYd} sq.yd · {listing.plot.facing} facing</dd>
+                <dt>Price</dt><dd>{inr(listing.plot.totalPrice)} (₹{listing.plot.pricePerSqYd.toLocaleString("en-IN")}/sq.yd)</dd>
+                {p?.allottedSqYd != null && p.allottedSqYd !== listing.plot.sizeSqYd && <><dt>Size check</dt><dd>Listing says {listing.plot.sizeSqYd} sq.yd but APCRDA records {fmtNum(p.allottedSqYd)} sq.yd. Ask the seller to explain.</dd></>}
+              </dl>
+              <p><Link className="btn" to={`/plots/${listing.plot.id}`}>View listing</Link></p>
+            </div>
+            <div className="panel">
+              <h3>{listing.village.village} price context</h3>
+              <dl className="kv">
+                <dt>Listings</dt><dd>{listing.village.count}</dd>
+                <dt>Average</dt><dd>₹{listing.village.avgPricePerSqYd.toLocaleString("en-IN")}/sq.yd</dd>
+                <dt>Range</dt><dd>{inr(listing.village.minTotal)} – {inr(listing.village.maxTotal)}</dd>
+                <dt>This plot vs avg</dt><dd>{Math.round((listing.plot.pricePerSqYd / listing.village.avgPricePerSqYd - 1) * 100)}%</dd>
+              </dl>
+            </div>
+          </div>
+          {listing.nearby.length > 0 && (<>
+            <h2 style={{ marginTop: 24 }}>Nearby plots for sale</h2>
+            <div className="grid">{listing.nearby.map((n) => <PlotCard key={n.id} plot={n} distanceKm={n.distanceKm} />)}</div>
+          </>)}
+        </div>
+      )}
     </div></section>
   );
 }

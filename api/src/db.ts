@@ -83,6 +83,11 @@ CREATE TABLE IF NOT EXISTS saved_searches (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_checked_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS apcrda_cache (
+  code TEXT PRIMARY KEY,
+  data JSONB NOT NULL,
+  fetched_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS search_alerts (
   id SERIAL PRIMARY KEY,
   saved_search_id INT NOT NULL REFERENCES saved_searches(id) ON DELETE CASCADE,

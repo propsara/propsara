@@ -17,9 +17,11 @@ interface Props {
   fit?: boolean;
   onMove?: (b: Bounds) => void;
   height?: number;
+  /** Draws a plot boundary as [lat, lng] points and zooms to it. */
+  polygon?: [number, number][];
 }
 
-export default function MapView({ plots, fit = true, onMove, height = 380 }: Props) {
+export default function MapView({ plots, fit = true, onMove, height = 380, polygon }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const layer = useRef<L.LayerGroup | null>(null);
@@ -57,6 +59,14 @@ export default function MapView({ plots, fit = true, onMove, height = 380 }: Pro
     }
     if (fit && pts.length) m.fitBounds(pts.map((p) => [p.lat!, p.lng!] as [number, number]), { padding: [30, 30], maxZoom: 15 });
   }, [plots, fit, navigate]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !polygon || polygon.length < 3) return;
+    const poly = L.polygon(polygon, { color: "#d4a937", weight: 3, fillColor: "#1d4b9c", fillOpacity: 0.25 }).addTo(m);
+    m.fitBounds(poly.getBounds(), { padding: [40, 40], maxZoom: 19 });
+    return () => { poly.remove(); };
+  }, [polygon]);
 
   return <div ref={el} className="map" style={{ height }} />;
 }
