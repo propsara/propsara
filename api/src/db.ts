@@ -124,6 +124,23 @@ CREATE TABLE IF NOT EXISTS search_alerts (
   sent_at TIMESTAMPTZ,
   UNIQUE (saved_search_id, plot_id)
 );
+ALTER TABLE search_alerts ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'new';
+ALTER TABLE search_alerts ADD COLUMN IF NOT EXISTS history_id INT;
+ALTER TABLE search_alerts ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT '';
+-- One plot can now alert a search twice (when listed, and again on a price drop), so the old one-per-plot rule goes.
+ALTER TABLE search_alerts DROP CONSTRAINT IF EXISTS search_alerts_saved_search_id_plot_id_key;
+CREATE TABLE IF NOT EXISTS plot_price_history (
+  id SERIAL PRIMARY KEY,
+  plot_id INT NOT NULL REFERENCES plots(id) ON DELETE CASCADE,
+  price_per_sq_yd INT NOT NULL,
+  size_sq_yd INT NOT NULL,
+  recorded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS plot_price_history_idx ON plot_price_history(plot_id, recorded_at);
+-- Listings that existed before price history started get their current price as the first entry.
+INSERT INTO plot_price_history (plot_id, price_per_sq_yd, size_sq_yd, recorded_at)
+  SELECT p.id, p.price_per_sq_yd, p.size_sq_yd, p.created_at FROM plots p
+  WHERE NOT EXISTS (SELECT 1 FROM plot_price_history h WHERE h.plot_id = p.id);
 CREATE TABLE IF NOT EXISTS favorites (
   user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   plot_id INT NOT NULL REFERENCES plots(id) ON DELETE CASCADE,

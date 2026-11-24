@@ -22,6 +22,9 @@ const REAL_LIKE = {
 const ALLOTMENT = [[80.4560, 16.5033], [80.4565, 16.5033], [80.4565, 16.5036], [80.4560, 16.5036], [80.4560, 16.5033]];
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 7)]);
 
+// Servers started by tests. They are all closed in after(), so a failing test can never keep the process alive.
+const openServers: Server[] = [];
+const track = (s: Server) => { openServers.push(s); return s; };
 let upstream: Server, upstreamHits = 0, exportHits = 0, contextHits = 0, plotQuery: URLSearchParams;
 let app: Server, base: string, db: Db;
 const cfg: Config = {
@@ -63,10 +66,13 @@ before(async () => {
   cfg.apcrdaBase = `http://localhost:${(upstream.address() as AddressInfo).port}/MapServer/7`;
   db = await openDb(undefined, undefined);
   await migrate(db);
-  app = createApp(db, cfg).listen(0);
+  app = track(createApp(db, cfg).listen(0));
   base = `http://localhost:${(app.address() as AddressInfo).port}/api`;
 });
-after(async () => { app.close(); upstream.close(); await db.close(); });
+after(async () => {
+  for (const srv of [...openServers, upstream]) { srv.closeAllConnections?.(); srv.close(); }
+  await db.close();
+});
 
 const get = async (path: string) => { const r = await fetch(base + path); const t = await r.text(); return { status: r.status, body: t ? JSON.parse(t) : null }; };
 
@@ -149,7 +155,7 @@ test("thumbnails use a light lookup and remember codes APCRDA doesn't know", asy
   // A fresh database has no cached record, like a first visit.
   const db2 = await openDb(undefined, undefined);
   await migrate(db2);
-  const app2 = createApp(db2, cfg).listen(0);
+  const app2 = track(createApp(db2, cfg).listen(0));
   const b2 = `http://localhost:${(app2.address() as AddressInfo).port}/api`;
 
   const ctx0 = contextHits, exp0 = exportHits;
@@ -184,14 +190,14 @@ test("snapshot frame and distance maths", () => {
 test("maps upstream failures to clear errors", async () => {
   assert.equal((await get("/apcrda/99-999-9999-99-X99")).status, 404);
   assert.equal((await get("/apcrda/55-555-5555-55-E55")).status, 502);
-  const down = createApp(db, { ...cfg, apcrdaBase: "http://localhost:1/MapServer/7" }).listen(0);
+  const down = track(createApp(db, { ...cfg, apcrdaBase: "http://localhost:1/MapServer/7" }).listen(0));
   const r = await fetch(`http://localhost:${(down.address() as AddressInfo).port}/api/apcrda/13-535-2974-11-C18-X`);
   assert.equal(r.status, 504);
   down.close();
 });
 
 test("is off unless enabled", async () => {
-  const off = createApp(db, { ...cfg, apcrdaLookup: false }).listen(0);
+  const off = track(createApp(db, { ...cfg, apcrdaLookup: false }).listen(0));
   const port = (off.address() as AddressInfo).port;
   assert.equal((await (await fetch(`http://localhost:${port}/api/apcrda/status`)).json()).enabled, false);
   assert.equal((await fetch(`http://localhost:${port}/api/apcrda/13-535-2974-11-C18`)).status, 503);
@@ -204,7 +210,7 @@ async function freshApp(c: Config = cfg) {
   const d = await openDb(undefined, undefined);
   await migrate(d);
   await seed(d, c);
-  const srv = createApp(d, c).listen(0);
+  const srv = track(createApp(d, c).listen(0));
   const url = `http://localhost:${(srv.address() as AddressInfo).port}/api`;
   const call = async (method: string, path: string, body?: unknown, token?: string) => {
     const r = await fetch(url + path, {
@@ -237,11 +243,15 @@ test("approving a listing fetches its APCRDA details and pictures ahead of time"
 
   // A user's listing stays pending (nothing fetched) until an admin approves it.
   await x.d.query("DELETE FROM apcrda_snapshots"); await x.d.query("DELETE FROM apcrda_cache");
+  await x.d.query("DELETE FROM plots"); // the same plot code cannot be listed twice
   const user = (await x.call("POST", "/auth/register", { name: "Uma", email: "uma@test.local", password: "password123", phone: "9876543210" })).body.token;
   await x.d.query("UPDATE users SET email_verified = true WHERE email = $1", ["uma@test.local"]);
-  const mine = (await x.call("POST", "/plots", { ...plotBody, title: "Pending plot" }, user)).body;
+  const minePost = await x.call("POST", "/plots", { ...plotBody, title: "Pending plot" }, user);
+  assert.equal(minePost.status, 201, JSON.stringify(minePost.body));
+  const mine = minePost.body;
   assert.equal(exportHits, exp0 + 3);
-  await x.call("PATCH", `/admin/plots/${mine.id}/status`, { status: "approved" }, admin);
+  const approved = await x.call("PATCH", `/admin/plots/${mine.id}/status`, { status: "approved" }, admin);
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
   assert.equal(exportHits, exp0 + 6, "approval fetches the pictures");
 
   // Admin refresh: only admins, needs a code, and fetches everything again.
@@ -267,7 +277,7 @@ test("keeps serving older copies when APCRDA is down, and prunes very old ones",
   await x.d.query("UPDATE apcrda_cache SET fetched_at = now() - interval '20 days'");
   await x.d.query("UPDATE apcrda_snapshots SET fetched_at = now() - interval '60 days'");
   const downCfg = { ...cfg, apcrdaBase: "http://localhost:1/MapServer/7" };
-  const down = createApp(x.d, downCfg).listen(0);
+  const down = track(createApp(x.d, downCfg).listen(0));
   const dUrl = `http://localhost:${(down.address() as AddressInfo).port}/api`;
   const plot = await (await fetch(`${dUrl}/apcrda/${code}`)).json();
   assert.equal(plot.stale, true);

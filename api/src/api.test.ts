@@ -500,3 +500,128 @@ test("either a verified email or a WhatsApp-verified phone is enough to post", a
     assert.equal((await call("PATCH", `/admin/users/${id}/phone-verified`, { verified: true }, admin)).status, 204);
   } finally { autoVerify = true; }
 });
+
+// ---- Price check, price history, price-drop alerts, duplicate codes and compare ----
+const adminToken = async () => (await call("POST", "/auth/login", { email: cfg.adminEmail, password: cfg.adminPassword })).body.token as string;
+const mk = (over: Record<string, unknown>) => ({ ...basePlot, ...over });
+
+test("fair price compares with similar listings, and needs enough of them", async () => {
+  const admin = await adminToken();
+  const ids: number[] = [];
+  for (const [i, price] of [20000, 21000, 22000, 23000, 24000, 25000].entries()) {
+    ids.push((await call("POST", "/plots", mk({ village: "Fairville", title: `Fair ${i}`, pricePerSqYd: price }), admin)).body.id);
+  }
+  const detail = async (id: number) => (await call("GET", `/plots/${id}`)).body;
+  const low = (await detail(ids[0])).fairPrice;
+  assert.equal(low.label, "below");
+  assert.equal(low.medianPerSqYd, 22500);
+  assert.equal(low.diffPct, -11);
+  assert.equal(low.comps, 6);
+  assert.equal(low.basis, "residential plots in Fairville");
+  assert.equal((await detail(ids[5])).fairPrice.label, "above");
+  assert.equal((await detail(ids[2])).fairPrice.label, "near");
+
+  // A commercial plot has too few commercial comparisons, so it is compared with the whole village.
+  const com = (await call("POST", "/plots", mk({ village: "Fairville", type: "Commercial", title: "Fair commercial", pricePerSqYd: 22500 }), admin)).body;
+  assert.equal((await detail(com.id)).fairPrice.basis, "plots in Fairville");
+
+  // Too few listings: no comparison is shown at all.
+  const tiny = [];
+  for (let i = 0; i < 3; i++) tiny.push((await call("POST", "/plots", mk({ village: "Tinyville", title: `Tiny ${i}` }), admin)).body.id);
+  assert.equal((await detail(tiny[0])).fairPrice, null);
+
+  // Lists carry it too.
+  const listed = (await call("GET", "/plots?village=Fairville&limit=50")).body.items;
+  assert.ok(listed.every((p: any) => p.fairPrice && typeof p.fairPrice.diffPct === "number"));
+});
+
+test("price history, recent drops and drop alerts", async () => {
+  const admin = await adminToken();
+  const user = (await call("POST", "/auth/register", { name: "Dev", email: "dev@test.local", password: "password123" })).body.token;
+  assert.equal((await call("POST", "/saved-searches", { name: "Dropville plots", phone: "9876544444", query: { village: "Dropville" } }, user)).status, 201);
+
+  const created = (await call("POST", "/plots", mk({ village: "Dropville", title: "Drop plot", pricePerSqYd: 30000 }), admin)).body;
+  let d = (await call("GET", `/plots/${created.id}`)).body;
+  assert.equal(d.priceHistory.length, 1);
+  assert.equal(d.priceHistory[0].totalPrice, 3_000_000);
+  assert.equal(d.priceDrop, null);
+  const alertsFor = async () => (await call("GET", "/admin/alerts", undefined, admin)).body.filter((a: any) => a.searchName === "Dropville plots");
+  assert.deepEqual((await alertsFor()).map((a: any) => a.kind), ["new"]);
+
+  // A reduction is recorded, shown as a drop, and alerts the matching saved search.
+  const edit = (pricePerSqYd: number, sizeSqYd = 100) => call("PUT", `/plots/${created.id}`, mk({ village: "Dropville", title: "Drop plot", pricePerSqYd, sizeSqYd }), admin);
+  assert.equal((await edit(27000)).status, 200);
+  d = (await call("GET", `/plots/${created.id}`)).body;
+  assert.equal(d.priceHistory.length, 2);
+  assert.deepEqual([d.priceDrop.fromPerSqYd, d.priceDrop.toPerSqYd, d.priceDrop.pct], [30000, 27000, 10]);
+  assert.equal((await call("GET", "/plots?village=Dropville")).body.items[0].priceDrop.pct, 10);
+  let alerts = await alertsFor();
+  assert.deepEqual(alerts.map((a: any) => a.kind).sort(), ["drop", "new"]);
+  assert.match(alerts.find((a: any) => a.kind === "drop").note, /dropped 10%/);
+
+  // Saving again with the same price changes nothing and does not alert twice.
+  await edit(27000);
+  assert.equal((await call("GET", `/plots/${created.id}`)).body.priceHistory.length, 2);
+  assert.equal((await alertsFor()).length, 2);
+
+  // An increase removes the drop badge and makes no alert.
+  await edit(29000);
+  assert.equal((await call("GET", `/plots/${created.id}`)).body.priceDrop, null);
+  assert.equal((await alertsFor()).length, 2);
+
+  // A second drop alerts again.
+  await edit(26100);
+  d = (await call("GET", `/plots/${created.id}`)).body;
+  assert.equal(d.priceDrop.pct, 10);
+  assert.equal((await alertsFor()).filter((a: any) => a.kind === "drop").length, 2);
+
+  // A size change alone is recorded, but it is not a new price drop.
+  await edit(26100, 120);
+  d = (await call("GET", `/plots/${created.id}`)).body;
+  assert.equal(d.priceHistory.at(-1).sizeSqYd, 120);
+  assert.equal(d.priceDrop.fromPerSqYd, 29000, "the earlier cut still stands; the size change is not a new drop");
+  assert.equal((await alertsFor()).filter((x: any) => x.kind === "drop").length, 2, "and no extra alert is sent");
+
+  // Old drops stop showing after 30 days.
+  await edit(20000, 120);
+  assert.ok((await call("GET", `/plots/${created.id}`)).body.priceDrop);
+  await db.query("UPDATE plot_price_history SET recorded_at = now() - interval '40 days' WHERE plot_id = $1", [created.id]);
+  assert.equal((await call("GET", `/plots/${created.id}`)).body.priceDrop, null);
+});
+
+test("the same plot code cannot be listed twice", async () => {
+  const admin = await adminToken();
+  const user = (await call("POST", "/auth/register", { name: "Zed", email: "zed@test.local", password: "password123" })).body.token;
+  const first = (await call("POST", "/plots", mk({ plotCode: "DUP-1234-AA", title: "First" }), admin)).body;
+  const dup = await call("POST", "/plots", mk({ plotCode: "dup-1234-aa", title: "Second" }), user);
+  assert.equal(dup.status, 409);
+  assert.match(dup.body.error, /already exists/);
+
+  // A rejected listing frees the code.
+  await call("PATCH", `/admin/plots/${first.id}/status`, { status: "rejected" }, admin);
+  const mine = await call("POST", "/plots", mk({ plotCode: "DUP-1234-AA", title: "Second" }), user);
+  assert.equal(mine.status, 201);
+
+  // Editing keeps your own code, but cannot take someone else's.
+  assert.equal((await call("PUT", `/plots/${mine.body.id}`, mk({ plotCode: "DUP-1234-AA", title: "Second edited" }), user)).status, 200);
+  const other = (await call("POST", "/plots", mk({ plotCode: "OTHER-5678-BB", title: "Other" }), admin)).body;
+  assert.equal((await call("PUT", `/plots/${mine.body.id}`, mk({ plotCode: "OTHER-5678-BB", title: "Taken" }), user)).status, 409);
+  assert.equal((await call("GET", `/plots/${other.id}`)).status, 200);
+});
+
+test("compare returns live plots in the order asked for, with a limit of four", async () => {
+  const admin = await adminToken();
+  const a = (await call("POST", "/plots", mk({ title: "Cmp A", village: "Cmpville" }), admin)).body.id;
+  const b = (await call("POST", "/plots", mk({ title: "Cmp B", village: "Cmpville" }), admin)).body.id;
+  const user = (await call("POST", "/auth/register", { name: "Cy", email: "cy@test.local", password: "password123" })).body.token;
+  const pending = (await call("POST", "/plots", mk({ title: "Cmp pending", village: "Cmpville" }), user)).body.id;
+
+  const r = await call("GET", `/plots/compare?ids=${b},${a},${pending}`);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.map((p: any) => p.title), ["Cmp B", "Cmp A"], "pending plots are left out, order is kept");
+  assert.ok("fairPrice" in r.body[0] && "priceDrop" in r.body[0]);
+  assert.equal((await call("GET", `/plots/compare?ids=${a},${a},${b}`)).body.length, 2, "repeats are ignored");
+  assert.equal((await call("GET", "/plots/compare?ids=1,2,3,4,5")).status, 400);
+  assert.equal((await call("GET", "/plots/compare?ids=abc")).status, 400);
+  assert.equal((await call("GET", "/plots/compare")).status, 400);
+});

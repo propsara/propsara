@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth";
 import { api, errorText, useGet } from "../api";
 import { Loading } from "../components/bits";
@@ -8,8 +8,8 @@ import { APPROVALS, DOC_KEYS, DOC_LABELS, FACINGS, type ApcrdaResult, type DocKe
 
 const num = (s: FormDataEntryValue | null) => (s === null || s === "" ? null : Number(s));
 
-function PlotForm({ initial, onSave, label, withPhotos }: {
-  initial?: Plot; onSave: (d: PlotInput, files: File[]) => Promise<void>; label: string; withPhotos?: boolean;
+function PlotForm({ initial, onSave, label, withPhotos, prefillCode }: {
+  initial?: Plot; onSave: (d: PlotInput, files: File[]) => Promise<void>; label: string; withPhotos?: boolean; prefillCode?: string;
 }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,6 +22,7 @@ function PlotForm({ initial, onSave, label, withPhotos }: {
   // Fields filled automatically from APCRDA. A value the seller typed themselves is never overwritten.
   const autoFilled = useRef<Record<string, string>>({});
   const lastLookup = useRef("");
+  const prefilled = useRef(false);
   const facingTouched = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -60,6 +61,14 @@ function PlotForm({ initial, onSave, label, withPhotos }: {
     }
     setFetching(false);
   }
+  // Arriving from the Plot Code page with ?code=: fill the form from APCRDA, then put the cursor on the price.
+  useEffect(() => {
+    if (!prefillCode || prefilled.current || !apcrda.data?.enabled) return;
+    prefilled.current = true;
+    void fetchOfficial(prefillCode).then(() => document.getElementById("pf-price")?.focus());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefillCode, apcrda.data]);
+
   // Looks like 13-535-2974-11-C18. Looking up starts as soon as a full code is typed or pasted.
   const looksComplete = (c: string) => /^\d{2}-\d{3,4}-\d{3,4}-\d{1,3}-[A-Za-z]\d{1,3}$/.test(c.trim());
   const onCodeChange = (value: string) => {
@@ -90,7 +99,7 @@ function PlotForm({ initial, onSave, label, withPhotos }: {
     <form className="stack" onSubmit={submit} ref={formRef}>
       <div><label htmlFor="pf-title">Title</label><input id="pf-title" name="title" required minLength={3} maxLength={120} defaultValue={initial?.title} /></div>
       <div><label htmlFor="pf-code">Plot code {apcrda.data?.enabled ? "(we fill in the details from APCRDA)" : "(optional)"}</label>
-        <input id="pf-code" name="plotCode" maxLength={40} defaultValue={initial?.plotCode} placeholder="13-535-2974-11-C18" autoCapitalize="characters"
+        <input id="pf-code" name="plotCode" maxLength={40} defaultValue={initial?.plotCode ?? prefillCode} placeholder="13-535-2974-11-C18" autoCapitalize="characters"
           onChange={(e) => onCodeChange(e.target.value)} onBlur={(e) => { if (apcrda.data?.enabled && e.target.value.trim()) void fetchOfficial(e.target.value); }} />
         {fetching && <p className="muted" style={{ marginTop: 6 }}>Looking up the plot…</p>}
         {fetchMsg && <div className={"alert" + (fetchMsg.ok ? " ok" : "")} role="status" style={{ marginTop: 8 }}>{fetchMsg.text}</div>}
@@ -132,6 +141,7 @@ function PlotForm({ initial, onSave, label, withPhotos }: {
 
 export function PostProperty() {
   const navigate = useNavigate();
+  const [sp] = useSearchParams();
   const { user } = useAuth();
   const needs = user && user.role !== "admin"
     ? !user.phone ? "Add your mobile number before posting, so buyers and our team can reach you."
@@ -149,7 +159,7 @@ export function PostProperty() {
     <section><div className="wrap"><div className="narrow">
       <h1>Post property</h1>
       <p className="muted">New listings are reviewed before they appear publicly.</p>
-      <PlotForm label="Submit for review" withPhotos onSave={async (d, files) => {
+      <PlotForm label="Submit for review" withPhotos prefillCode={sp.get("code") ?? undefined} onSave={async (d, files) => {
         const created = await api<Plot>("POST", "/plots", d);
         const failures = files.length ? await uploadAll(created.id, files) : [];
         if (failures.length) {

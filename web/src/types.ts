@@ -1,4 +1,6 @@
 export type DocKey = "ec" | "saleDeed" | "passbook" | "layoutApproval" | "taxReceipt" | "adangal";
+export interface FairPrice { basis: string; medianPerSqYd: number; diffPct: number; label: "below" | "near" | "above"; comps: number }
+export interface PriceDrop { fromPerSqYd: number; toPerSqYd: number; pct: number; changedAt: string }
 export type Status = "pending" | "approved" | "rejected";
 
 export interface Plot {
@@ -29,6 +31,9 @@ export interface Plot {
   coverPhotoId: number | null;
   photoCount: number;
   photoIds?: number[];
+  fairPrice: FairPrice | null;
+  priceDrop: PriceDrop | null;
+  priceHistory?: { pricePerSqYd: number; sizeSqYd: number; totalPrice: number; at: string }[];
 }
 
 export interface PlotPage { items: Plot[]; total: number; page: number; limit: number }

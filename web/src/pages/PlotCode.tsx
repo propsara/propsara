@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, errorText, useGet } from "../api";
+import { useAuth } from "../auth";
 import ApcrdaFacts from "../components/ApcrdaFacts";
 import MapView from "../components/MapView";
 import Snapshot from "../components/Snapshot";
@@ -18,6 +19,7 @@ interface Listing {
 const STATUS_ERR = new Set([503]);
 
 export default function PlotCode() {
+  const { user } = useAuth();
   const status = useGet<{ enabled: boolean }>("/apcrda/status");
   const apcrdaOn = status.data?.enabled ?? false;
   const [code, setCode] = useState("");
@@ -104,6 +106,16 @@ export default function PlotCode() {
                 : <div className="panel muted">No boundary available for this plot.</div>}
             </div>
           </div>
+        </div>
+      )}
+
+      {p && !listing && !busy && (
+        <div className="panel" style={{ marginTop: 24, display: "flex", gap: 16, justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
+          <div><b>This plot is not listed for sale on SaraProps yet.</b>
+            <div className="muted">Own it or selling it for someone? We fill in the details from APCRDA, you add the price.</div></div>
+          {user
+            ? <Link className="btn" to={`/post?code=${encodeURIComponent(p.plotCode)}`}>List this plot</Link>
+            : <Link className="btn" to="/login" state={{ from: `/post?code=${encodeURIComponent(p.plotCode)}` }}>Sign in to list this plot</Link>}
         </div>
       )}
 

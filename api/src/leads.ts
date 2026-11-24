@@ -5,7 +5,7 @@ import type { Db } from "./db.js";
 import type { Config } from "./config.js";
 import { HttpError, parseId, requireAdmin } from "./http.js";
 import { COLS, DOC_KEYS, cleanDocs, toPlot } from "./plots.js";
-import { queueAlerts } from "./alerts.js";
+import { queueAlerts, queuePriceDropAlerts } from "./alerts.js";
 import { refreshApcrda, warmApcrda } from "./apcrda.js";
 
 const phone = z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/, "Enter a valid phone number");
@@ -87,6 +87,7 @@ export function adminRouter(db: Db, cfg: Config) {
        WHERE id = $1 RETURNING ${COLS}`, [id, d.status, d.badge ?? null]);
     if (d.status === "approved" && prev.status !== "approved") {
       await queueAlerts(db, id);
+      await queuePriceDropAlerts(db, id); // a reduction made while it was waiting for review
       await warmApcrda(db, cfg, rows[0].plot_code); // ready before the first visitor arrives
     }
     res.json(toPlot(rows[0]));

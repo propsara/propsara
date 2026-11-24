@@ -4,12 +4,15 @@ import { apiUrl, photoUrl, useApcrdaEnabled } from "../api";
 import { useAuth } from "../auth";
 import PlotArt from "./PlotArt";
 import { isVerified } from "./Trust";
+import { DropTag, FairChip } from "./Pricing";
+import { useCompare } from "../compare";
 import { SITE, waLink } from "../config";
 import { inr, type Plot } from "../types";
 
 export default function PlotCard({ plot: p, distanceKm }: { plot: Plot; distanceKm?: number }) {
   const { user, favs, toggleFav } = useAuth();
   const navigate = useNavigate();
+  const cmp = useCompare();
   const fav = favs.has(p.id);
   // Thumbnail: APCRDA's medium-zoom plan view when the plot has a code, else the seller's photo, else generated art.
   const apcrdaOn = useApcrdaEnabled();
@@ -30,15 +33,17 @@ export default function PlotCard({ plot: p, distanceKm }: { plot: Plot; distance
         {fav ? "♥" : "♡"}
       </button>
       <div className="body">
-        <div className="price">{inr(p.totalPrice)}</div>
+        <div className="priceline"><span className="price">{inr(p.totalPrice)}</span><DropTag p={p} /></div>
         <div className="muted">₹{p.pricePerSqYd.toLocaleString("en-IN")} / sq.yd</div>
         <Link to={`/plots/${p.id}`}>{p.title}</Link>
         <div className="tags">
           {isVerified(p) && <span className="tag-ok">✔ Verified</span>}
+          <FairChip p={p} />
           <span>{p.facing} facing</span><span>{p.village}</span>
           {p.landmark && <span>{p.landmark}</span>}
           {distanceKm !== undefined && <span>{distanceKm} km away</span>}
         </div>
+        <label className="cmp"><input type="checkbox" checked={cmp.has(p.id)} disabled={!cmp.has(p.id) && cmp.full} onChange={() => cmp.toggle(p.id)} /> Compare</label>
         <div className="actions">
           <a className="btn alt sm" href={`tel:${SITE.phone}`}>Call</a>
           <a className="btn wa sm" target="_blank" rel="noopener noreferrer"

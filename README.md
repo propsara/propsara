@@ -71,6 +71,15 @@ New listings from regular users start as `pending` and appear publicly only afte
 - The data is indicative. The site tells buyers to confirm with APCRDA and a local advocate.
 - Make sure you are allowed to use the service this way before you enable it in production.
 
+## Price transparency and comparing
+
+- **Price check:** each plot's price per sq.yd is compared with the median of live listings in the same village and type (or the whole village if that group is small). It shows as "11% below average", "Near average" or "8% above average". It needs at least 5 comparable listings, otherwise nothing is shown. It is based on asking prices, not sale prices.
+- **Price history:** every listing records its price when posted and whenever the price or size is edited. The plot page shows a chart and the list of changes.
+- **Price drops:** a reduction in the last 30 days shows a "price drop" tag. When a live plot's price is cut, saved searches that match it get a WhatsApp alert in the admin queue (once per cut), separate from the "new plot" alert.
+- **Compare:** tick *Compare* on up to 4 plots (kept in the browser) and open `/compare` for a side-by-side table that highlights the best value in each row and can hide identical rows. With APCRDA lookup on it also shows facing from the road side, road width and the nearest allotment.
+- **Duplicate codes:** the same plot code cannot be listed twice (live or waiting for review). A rejected listing frees the code.
+- **List this plot:** on the Plot Code page, a plot found in APCRDA records but not yet listed shows a **List this plot** button. It opens the Post form filled in from APCRDA with the cursor on the price, because a listing needs a price.
+
 ## Accounts: email and phone verification
 
 - **Sign-up needs a mobile number.** It is cleaned up and stored as digits with country code (a bare 10-digit number is taken as +91).

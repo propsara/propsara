@@ -3,7 +3,8 @@ import express from "express";
 import { z } from "zod";
 import type { Db } from "./db.js";
 import { HttpError, parseId, requireAuth, requireVerified } from "./http.js";
-import { queueAlerts } from "./alerts.js";
+import { queueAlerts, queuePriceDropAlerts } from "./alerts.js";
+import { fairPrices, priceDrops, priceHistory, recordPrice } from "./pricing.js";
 import { warmApcrda } from "./apcrda.js";
 import type { Config } from "./config.js";
 import { FACINGS, TYPES, buildWhere, filterFields } from "./filters.js";
@@ -95,9 +96,25 @@ export function plotsRouter(db: Db, cfg: Config) {
   const r = Router();
 
   async function ownedPlot(req: express.Request, id: number) {
-    const cur = (await db.query("SELECT owner_id FROM plots WHERE id = $1", [id])).rows[0];
+    const cur = (await db.query("SELECT owner_id, price_per_sq_yd, size_sq_yd FROM plots WHERE id = $1", [id])).rows[0];
     if (!cur) throw new HttpError(404, "Plot not found");
     if (req.user!.role !== "admin" && cur.owner_id !== req.user!.id) throw new HttpError(403, "Not your listing");
+    return cur;
+  }
+
+  /** The same plot code must not be listed twice (live or waiting for review). */
+  async function assertCodeFree(code: string, exceptId?: number) {
+    if (!code) return;
+    const dup = (await db.query(
+      "SELECT id FROM plots WHERE lower(plot_code) = lower($1) AND status IN ('pending', 'approved') AND ($2::int IS NULL OR id <> $2) LIMIT 1",
+      [code, exceptId ?? null])).rows[0];
+    if (dup) throw new HttpError(409, "A listing for this plot code already exists on SaraProps, either live or waiting for review.");
+  }
+
+  /** Adds the fair-price comparison and any recent price drop to each plot. */
+  async function enrich<T extends { id: number; village: string; type: string; pricePerSqYd: number }>(list: T[]) {
+    const [fp, pd] = await Promise.all([fairPrices(db, list), priceDrops(db, list.map((p) => p.id))]);
+    return list.map((p) => ({ ...p, fairPrice: fp.get(p.id) ?? null, priceDrop: pd.get(p.id) ?? null }));
   }
 
   r.get("/meta", async (_req, res) => {
@@ -123,7 +140,17 @@ export function plotsRouter(db: Db, cfg: Config) {
     const total = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM plots WHERE ${where}`, params);
     const rows = await db.query(
       `SELECT ${COLS} FROM plots WHERE ${where} ORDER BY ${order} LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`, params);
-    res.json({ items: rows.rows.map(toPlot), total: total.rows[0].n, page: q.page, limit: q.limit });
+    res.json({ items: await enrich(rows.rows.map(toPlot)), total: total.rows[0].n, page: q.page, limit: q.limit });
+  });
+
+  // Side-by-side comparison of up to four live listings, in the order asked for.
+  r.get("/plots/compare", async (req, res) => {
+    const raw = z.string().regex(/^\d+(,\d+){0,3}$/, "Pick 1 to 4 plots to compare").parse(req.query.ids);
+    const ids = [...new Set(raw.split(",").map(Number))];
+    const marks = ids.map((_, i) => `$${i + 1}`).join(",");
+    const { rows } = await db.query(`SELECT ${COLS} FROM plots WHERE status = 'approved' AND id IN (${marks})`, ids);
+    const byId = new Map(rows.map((x: any) => [x.id, toPlot(x)]));
+    res.json(await enrich(ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []))));
   });
 
   r.get("/plots/:id", async (req, res) => {
@@ -133,7 +160,8 @@ export function plotsRouter(db: Db, cfg: Config) {
     const canSee = p && (p.status === "approved" || req.user?.role === "admin" || (req.user && p.owner_id === req.user.id));
     if (!canSee) throw new HttpError(404, "Plot not found");
     const photos = await db.query("SELECT id FROM plot_photos WHERE plot_id = $1 ORDER BY position, id", [id]);
-    res.json({ ...toPlot(p), photoIds: photos.rows.map((x: any) => x.id) });
+    const [plot] = await enrich([toPlot(p)]);
+    res.json({ ...plot, photoIds: photos.rows.map((x: any) => x.id), priceHistory: await priceHistory(db, id) });
   });
 
   async function nearby(p: any, limit = 4) {
@@ -142,7 +170,7 @@ export function plotsRouter(db: Db, cfg: Config) {
       `SELECT ${COLS}, (sqrt(power(lat - $2::float8, 2) + power((lng - $3::float8) * cos(radians($2::float8)), 2)) * 111.32)::float8 AS distance_km
        FROM plots WHERE status = 'approved' AND id <> $1 AND lat IS NOT NULL AND lng IS NOT NULL
        ORDER BY distance_km ASC LIMIT ${limit}`, [p.id, p.lat, p.lng]);
-    return rows.map((x: any) => ({ ...toPlot(x), distanceKm: Math.round(x.distance_km * 100) / 100 }));
+    return enrich(rows.map((x: any) => ({ ...toPlot(x), distanceKm: Math.round(x.distance_km * 100) / 100 })));
   }
 
   async function villageStats(village: string) {
@@ -174,12 +202,13 @@ export function plotsRouter(db: Db, cfg: Config) {
     const code = z.string().trim().min(2).max(40).parse(req.params.code);
     const { rows } = await db.query(`SELECT ${COLS} FROM plots WHERE status = 'approved' AND lower(plot_code) = lower($1) LIMIT 1`, [code]);
     if (!rows[0]) throw new HttpError(404, "No plot found with that code");
-    res.json({ plot: toPlot(rows[0]), village: await villageStats(rows[0].village), nearby: await nearby(rows[0]) });
+    res.json({ plot: (await enrich([toPlot(rows[0])]))[0], village: await villageStats(rows[0].village), nearby: await nearby(rows[0]) });
   });
 
   r.post("/plots", requireAuth, requireVerified(db, cfg.requirePhoneVerified), async (req, res) => {
     const d = plotInput.parse(req.body);
     const admin = req.user!.role === "admin";
+    await assertCodeFree(d.plotCode);
     if (!admin) {
       const u = (await db.query("SELECT phone FROM users WHERE id = $1", [req.user!.id])).rows[0];
       if (!u?.phone) throw new HttpError(400, "Add your phone number to your account first, so buyers and our team can reach you.");
@@ -190,6 +219,7 @@ export function plotsRouter(db: Db, cfg: Config) {
        VALUES ($1,$13,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, CASE WHEN $12 = 'approved' THEN now() END, $14,$15,$16::jsonb) RETURNING ${COLS}`,
       [req.user!.id, d.title, d.village, d.type, d.facing, d.sizeSqYd, d.pricePerSqYd, d.landmark, d.lat, d.lng, d.description,
         admin ? "approved" : "pending", d.plotCode, d.approvalAuthority, d.approvalNumber, JSON.stringify(cleanDocs(d.docs))]);
+    await recordPrice(db, rows[0].id, d.pricePerSqYd, d.sizeSqYd);
     if (admin) {
       await queueAlerts(db, rows[0].id);
       await warmApcrda(db, cfg, rows[0].plot_code); // ready before the first visitor arrives
@@ -200,7 +230,8 @@ export function plotsRouter(db: Db, cfg: Config) {
   r.put("/plots/:id", requireAuth, requireVerified(db, cfg.requirePhoneVerified), async (req, res) => {
     const id = parseId(req.params.id);
     const d = plotInput.parse(req.body);
-    await ownedPlot(req, id);
+    const before = await ownedPlot(req, id);
+    await assertCodeFree(d.plotCode, id);
     const admin = req.user!.role === "admin";
     // Owner edits go back to review and clear admin verification of approval/documents,
     // because the claims may have changed. Admin edits keep status and verification.
@@ -213,6 +244,10 @@ export function plotsRouter(db: Db, cfg: Config) {
        WHERE id = $1 RETURNING ${COLS}`,
       [id, d.title, d.village, d.type, d.facing, d.sizeSqYd, d.pricePerSqYd, d.landmark, d.lat, d.lng, d.description, admin, d.plotCode,
         d.approvalAuthority, d.approvalNumber, JSON.stringify(cleanDocs(d.docs))]);
+    if (d.pricePerSqYd !== before.price_per_sq_yd || d.sizeSqYd !== before.size_sq_yd) {
+      await recordPrice(db, id, d.pricePerSqYd, d.sizeSqYd);
+      if (rows[0].status === "approved") await queuePriceDropAlerts(db, id);
+    }
     res.json(toPlot(rows[0]));
   });
 
@@ -262,14 +297,14 @@ export function plotsRouter(db: Db, cfg: Config) {
 
   r.get("/my/plots", requireAuth, async (req, res) => {
     const { rows } = await db.query(`SELECT ${COLS} FROM plots WHERE owner_id = $1 ORDER BY created_at DESC`, [req.user!.id]);
-    res.json(rows.map(toPlot));
+    res.json(await enrich(rows.map(toPlot)));
   });
 
   r.get("/favorites", requireAuth, async (req, res) => {
     const { rows } = await db.query(
       `SELECT ${COLS} FROM plots WHERE status = 'approved' AND id IN (SELECT plot_id FROM favorites WHERE user_id = $1) ORDER BY id DESC`,
       [req.user!.id]);
-    res.json(rows.map(toPlot));
+    res.json(await enrich(rows.map(toPlot)));
   });
 
   r.get("/favorites/ids", requireAuth, async (req, res) => {

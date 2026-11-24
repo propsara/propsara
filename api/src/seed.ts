@@ -32,5 +32,6 @@ export async function seed(db: Db, cfg: Config): Promise<void> {
        VALUES ($11,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'Sample listing. Replace with real inventory.','approved', now())`,
       [...s, code],
     );
+    await db.query("INSERT INTO plot_price_history (plot_id, price_per_sq_yd, size_sq_yd) SELECT id, price_per_sq_yd, size_sq_yd FROM plots WHERE plot_code = $1", [code]);
   }
 }

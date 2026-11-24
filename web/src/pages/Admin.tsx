@@ -5,7 +5,7 @@ import { Loading } from "../components/bits";
 import { fmtPhone, inr, type Plot, type Status } from "../types";
 
 interface Stats { pending: number; approved: number; users: number; enquiries: number; requirements: number; alerts: number; apcrdaPictures: number; apcrdaMegabytes: number }
-interface AlertRow { id: number; searchName: string; phone: string; userName: string; plot: { id: number; title: string; village: string; sizeSqYd: number; totalPrice: number } }
+interface AlertRow { id: number; kind: string; note: string; searchName: string; phone: string; userName: string; plot: { id: number; title: string; village: string; sizeSqYd: number; totalPrice: number } }
 interface Enquiry { id: number; plotId: number | null; plotTitle: string | null; name: string; phone: string; message: string; createdAt: string }
 interface Req { id: number; name: string; phone: string; email: string; requirement: string; budgetMax: number | null; createdAt: string }
 type Tab = "pending" | "approved" | "rejected" | "enquiries" | "requirements" | "alerts" | "users";
@@ -39,7 +39,9 @@ export default function Admin() {
     try { await api("PATCH", `/admin/alerts/${a.id}/sent`); alerts.reload(); stats.reload(); } catch (x) { setErr(errorText(x)); }
   }
   const waText = (a: AlertRow) =>
-    `Hi ${a.userName}, a new plot matching your "${a.searchName}" search is on SaraProps: ${a.plot.title}, ${a.plot.village} (${a.plot.sizeSqYd} sq.yd, ${inr(a.plot.totalPrice)}). ${window.location.origin}/plots/${a.plot.id}`;
+    a.kind === "drop"
+      ? `Hi ${a.userName}, good news: the price of a plot matching your "${a.searchName}" search just dropped. ${a.plot.title}, ${a.plot.village} (${a.plot.sizeSqYd} sq.yd, now ${inr(a.plot.totalPrice)}). ${a.note}. ${window.location.origin}/plots/${a.plot.id}`
+      : `Hi ${a.userName}, a new plot matching your "${a.searchName}" search is on SaraProps: ${a.plot.title}, ${a.plot.village} (${a.plot.sizeSqYd} sq.yd, ${inr(a.plot.totalPrice)}). ${window.location.origin}/plots/${a.plot.id}`;
 
   const tabs: [Tab, string][] = [["pending", `Pending (${stats.data?.pending ?? "…"})`], ["approved", `Approved (${stats.data?.approved ?? "…"})`],
     ["rejected", "Rejected"], ["enquiries", `Enquiries (${stats.data?.enquiries ?? "…"})`], ["requirements", `Requirements (${stats.data?.requirements ?? "…"})`], ["alerts", `WhatsApp alerts (${stats.data?.alerts ?? "…"})`], ["users", "Users"]];
@@ -72,7 +74,7 @@ export default function Admin() {
         <p className="muted">Open WhatsApp with the message ready, send it, then tap "Mark sent".</p>
         <table><thead><tr><th>Customer</th><th>Search</th><th>Plot</th><th /></tr></thead>
           <tbody>{alerts.data.map((a) => (
-            <tr key={a.id}><td>{a.userName}<div className="muted">+{a.phone}</div></td><td>{a.searchName}</td>
+            <tr key={a.id}><td>{a.userName}<div className="muted">+{a.phone}</div></td><td>{a.searchName}{a.kind === "drop" && <div><span className="pill pending">price drop</span> <span className="muted">{a.note}</span></div>}</td>
               <td><Link to={`/plots/${a.plot.id}`}>{a.plot.title}</Link><div className="muted">{a.plot.village} · {inr(a.plot.totalPrice)}</div></td>
               <td style={{ whiteSpace: "nowrap" }}>
                 <a className="btn wa sm" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${a.phone}?text=${encodeURIComponent(waText(a))}`}>Send on WhatsApp</a>{" "}

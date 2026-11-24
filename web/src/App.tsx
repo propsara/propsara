@@ -12,6 +12,8 @@ import Contact from "./pages/Contact";
 import { Login, Register } from "./pages/AuthPages";
 import Saved from "./pages/Saved";
 import Account from "./pages/Account";
+import Compare from "./pages/Compare";
+import { CompareTray } from "./compare";
 import VerifyEmail from "./pages/VerifyEmail";
 import Tools from "./pages/Tools";
 import { PostProperty, EditProperty } from "./pages/PostProperty";
@@ -63,6 +65,7 @@ function Layout() {
       </div></header>
       <AccountBanner />
       <main><Outlet /></main>
+      <CompareTray />
       <footer className="site"><div className="wrap">
         <div className="cols">
           <div>
@@ -104,6 +107,7 @@ export default function App() {
         <Route path="saved" element={<Guard><Saved /></Guard>} />
         <Route path="favorites" element={<Navigate to="/saved" replace />} />
         <Route path="tools" element={<Tools />} />
+        <Route path="compare" element={<Compare />} />
         <Route path="account" element={<Guard><Account /></Guard>} />
         <Route path="verify-email" element={<VerifyEmail />} />
         <Route path="post" element={<Guard><PostProperty /></Guard>} />

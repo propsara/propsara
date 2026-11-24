@@ -9,6 +9,7 @@ import MapView from "../components/MapView";
 import PlotArt from "../components/PlotArt";
 import PlotCard from "../components/PlotCard";
 import { SizeUnits, Trust } from "../components/Trust";
+import { PriceCheck, PriceHistory, DropTag } from "../components/Pricing";
 import { SITE, apcrdaViewerLink, waLink } from "../config";
 import { DOC_KEYS, DOC_LABELS, inr, type ApcrdaResult, type DocKey, type Plot } from "../types";
 
@@ -117,6 +118,8 @@ export default function PlotDetail() {
               <Link className="btn alt sm" to={`/tools?tab=units&size=${p.sizeSqYd}`}>Convert units</Link>
             </div>
           </div>
+          <PriceCheck plot={p} />
+          <PriceHistory history={p.priceHistory ?? []} />
           {p.description && <p>{p.description}</p>}
           <Trust plot={p} />
           {official.data && (() => {
@@ -144,7 +147,7 @@ export default function PlotDetail() {
           </>)}
         </div>
         <aside className="panel">
-          <div className="price">{inr(p.totalPrice)}</div>
+          <div className="priceline"><span className="price">{inr(p.totalPrice)}</span><DropTag p={p} /></div>
           <div className="muted" style={{ marginBottom: 12 }}>₹{p.pricePerSqYd.toLocaleString("en-IN")} / sq.yd</div>
           <div className="actions" style={{ marginBottom: 12 }}>
             <a className="btn alt" href={`tel:${SITE.phone}`}>Call now</a>

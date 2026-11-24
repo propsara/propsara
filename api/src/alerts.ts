@@ -4,6 +4,7 @@ import type { Db } from "./db.js";
 import { HttpError, parseId, requireAdmin, requireAuth, requireVerified } from "./http.js";
 import { buildWhere, filterQuery, type Filters } from "./filters.js";
 import { phoneField as phone } from "./phone.js";
+import { priceDrops } from "./pricing.js";
 
 const savedInput = z.object({ name: z.string().trim().min(2).max(80), phone, query: filterQuery });
 const MAX_SAVED_PER_USER = 10;
@@ -18,8 +19,29 @@ export async function queueAlerts(db: Db, plotId: number): Promise<void> {
     add("id = ?", plotId);
     const hit = await db.query(`SELECT 1 FROM plots WHERE ${conds.join(" AND ")} LIMIT 1`, params);
     if (hit.rows.length) {
-      await db.query("INSERT INTO search_alerts (saved_search_id, plot_id) VALUES ($1,$2) ON CONFLICT DO NOTHING", [s.id, plotId]);
+      await db.query(
+        `INSERT INTO search_alerts (saved_search_id, plot_id) SELECT $1, $2
+         WHERE NOT EXISTS (SELECT 1 FROM search_alerts WHERE saved_search_id = $1 AND plot_id = $2 AND kind = 'new')`, [s.id, plotId]);
     }
+  }
+}
+
+/** When an approved plot's price was just reduced, tells every saved search it matches (once per reduction). */
+export async function queuePriceDropAlerts(db: Db, plotId: number): Promise<void> {
+  const drop = (await priceDrops(db, [plotId])).get(plotId);
+  if (!drop) return;
+  const note = `Price dropped ${drop.pct}%: ₹${drop.fromPerSqYd.toLocaleString("en-IN")} to ₹${drop.toPerSqYd.toLocaleString("en-IN")} per sq.yd`;
+  const searches = (await db.query("SELECT id, query FROM saved_searches ORDER BY id LIMIT 2000")).rows;
+  for (const s of searches) {
+    const filters = filterQuery.safeParse(s.query);
+    if (!filters.success) continue;
+    const { conds, params, add } = buildWhere(filters.data as Filters);
+    add("id = ?", plotId);
+    if (!(await db.query(`SELECT 1 FROM plots WHERE ${conds.join(" AND ")} LIMIT 1`, params)).rows.length) continue;
+    await db.query(
+      `INSERT INTO search_alerts (saved_search_id, plot_id, kind, history_id, note) SELECT $1, $2, 'drop', $3, $4
+       WHERE NOT EXISTS (SELECT 1 FROM search_alerts WHERE saved_search_id = $1 AND plot_id = $2 AND kind = 'drop' AND history_id = $3)`,
+      [s.id, plotId, drop.historyId, note]);
   }
 }
 
@@ -73,7 +95,7 @@ export function alertsAdminRouter(db: Db) {
   r.get("/", async (req, res) => {
     const sent = req.query.sent === "true";
     const { rows } = await db.query(
-      `SELECT a.id, a.created_at, a.sent_at, s.name AS search_name, s.phone, u.name AS user_name,
+      `SELECT a.id, a.created_at, a.sent_at, a.kind, a.note, s.name AS search_name, s.phone, u.name AS user_name,
               p.id AS plot_id, p.title, p.village, p.size_sq_yd, (p.size_sq_yd::bigint * p.price_per_sq_yd)::float8 AS total_price
        FROM search_alerts a
        JOIN saved_searches s ON s.id = a.saved_search_id
@@ -82,7 +104,7 @@ export function alertsAdminRouter(db: Db) {
        WHERE ${sent ? "a.sent_at IS NOT NULL" : "a.sent_at IS NULL"}
        ORDER BY a.created_at DESC LIMIT 200`);
     res.json(rows.map((x: any) => ({
-      id: x.id, createdAt: x.created_at, sentAt: x.sent_at, searchName: x.search_name, phone: x.phone, userName: x.user_name,
+      id: x.id, createdAt: x.created_at, sentAt: x.sent_at, kind: x.kind, note: x.note, searchName: x.search_name, phone: x.phone, userName: x.user_name,
       plot: { id: x.plot_id, title: x.title, village: x.village, sizeSqYd: x.size_sq_yd, totalPrice: x.total_price },
     })));
   });
