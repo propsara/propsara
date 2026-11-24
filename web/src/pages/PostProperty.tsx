@@ -134,8 +134,8 @@ export function PostProperty() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const needs = user && user.role !== "admin"
-    ? !user.emailVerified ? "Please verify your email address before posting. We sent you a link."
-      : !user.phone ? "Add your mobile number before posting, so buyers and our team can reach you." : "" : "";
+    ? !user.phone ? "Add your mobile number before posting, so buyers and our team can reach you."
+      : !user.emailVerified && !user.phoneVerified ? "Verify your WhatsApp number or your email address before posting. Either one is enough." : "" : "";
   if (needs) {
     return (
       <section><div className="wrap"><div className="narrow">

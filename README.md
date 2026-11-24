@@ -74,9 +74,9 @@ New listings from regular users start as `pending` and appear publicly only afte
 ## Accounts: email and phone verification
 
 - **Sign-up needs a mobile number.** It is cleaned up and stored as digits with country code (a bare 10-digit number is taken as +91).
-- **Email:** a link is emailed (valid 24 hours, single use, only a hash is stored). Until it is confirmed an account can browse and favourite, but cannot post listings, upload photos or save searches. Admins are exempt. Accounts that existed before this feature stay verified.
+- **Email:** a link is emailed (valid 24 hours, single use, only a hash is stored). Until the email **or** the WhatsApp number is verified, an account can browse and favourite, but cannot post listings, upload photos or save searches. **Either one is enough**, so email is optional for anyone who verified WhatsApp. Admins are exempt. Accounts that existed before this feature stay verified.
 - **Phone, on WhatsApp:** on the Account page the user taps **Verify on WhatsApp**, which opens a chat to your business number with a one-time code. Sending it from their own number proves they control it. If you connect WhatsApp's webhook the number is marked verified automatically; otherwise the admin sees the request under **Admin > Users** and taps **Confirm** after seeing the message in the business inbox.
-- Set `REQUIRE_PHONE_VERIFIED=true` to also require a verified phone before posting (leave it off until WhatsApp verification works).
+- Set `REQUIRE_PHONE_VERIFIED=true` to make a WhatsApp-verified phone mandatory for posting, whatever the email status (leave it off until WhatsApp verification works).
 
 Settings (API): `APP_URL`, `MAIL_FROM` and either `RESEND_API_KEY` or `SMTP_URL` for email; `WHATSAPP_NUMBER` for phone verification; `WHATSAPP_VERIFY_TOKEN` and `WHATSAPP_APP_SECRET` for the automatic webhook at `/api/whatsapp/webhook`. See `api/.env.example`. In development, with no mail provider set, the verification link is printed in the API log. If email is not configured in production, new users cannot verify, so the admin can mark them verified under **Admin > Users**.
 

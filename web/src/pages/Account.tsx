@@ -21,7 +21,7 @@ function EmailSection({ initial }: { initial?: string }) {
       <h2>Email</h2>
       <p>{user!.email} {user!.emailVerified ? <span className="pill approved">✔ Verified</span> : <span className="pill pending">Not verified</span>}</p>
       {!user!.emailVerified && (<>
-        <p className="muted">Open the link we emailed you to confirm this address. You need this to post plots and save searches. Check your spam folder too.</p>
+        <p className="muted">{user!.phoneVerified ? "Optional, because your WhatsApp number is verified. You can still confirm this address by opening the link we emailed you." : "Open the link we emailed you to confirm this address, or verify your WhatsApp number below instead. Either one lets you post plots and save searches. Check your spam folder too."}</p>
         <button className="btn alt sm" onClick={resend} disabled={busy}>{busy ? "Sending…" : "Send the link again"}</button>
       </>)}
       {note && <div className={"alert" + (note.ok ? " ok" : "")} role="status" style={{ marginTop: 10 }}>{note.text}</div>}
@@ -93,7 +93,7 @@ export default function Account() {
   const { user } = useAuth();
   const state = (useLocation().state as { welcome?: boolean; emailSent?: boolean; from?: string } | null) ?? {};
   if (!user) return null;
-  const done = user.emailVerified && user.phone && user.phoneVerified;
+  const done = !!user.phone && (user.emailVerified || user.phoneVerified);
   return (
     <section><div className="wrap"><div className="narrow" style={{ maxWidth: 640 }}>
       <h1>{state.welcome ? "Welcome to SaraProps" : "Your account"}</h1>

@@ -59,15 +59,21 @@ export const parseId = (v: string | string[] | undefined): number => {
   return n;
 };
 
-/** Blocks actions that need a confirmed email address (posting, saving searches). Admins are exempt. */
+/**
+ * Blocks posting and saving searches until the person is verified. Either a confirmed email OR a phone
+ * verified on WhatsApp is enough. With `alsoPhone` (REQUIRE_PHONE_VERIFIED) the phone is always needed.
+ * Admins are exempt.
+ */
 export const requireVerified = (db: Db, alsoPhone = false) => async (req: Request, _res: Response, next: NextFunction) => {
   const u = (await db.query("SELECT email_verified, phone_verified, role FROM users WHERE id = $1", [req.user!.id])).rows[0];
   if (!u) return next(new HttpError(401, "Account no longer exists"));
-  if (u.role !== "admin" && !u.email_verified) {
-    return next(new HttpError(403, "Verify your email address first. Check your inbox for the link, or ask for a new one."));
+  if (u.role === "admin") return next();
+  if (alsoPhone) {
+    if (!u.phone_verified) return next(new HttpError(403, "Verify your phone number on WhatsApp first. You can do it from your account page."));
+    return next();
   }
-  if (u.role !== "admin" && alsoPhone && !u.phone_verified) {
-    return next(new HttpError(403, "Verify your phone number first. We will text you a code from your account page."));
+  if (!u.email_verified && !u.phone_verified) {
+    return next(new HttpError(403, "Verify your WhatsApp number or your email address first. Either one is enough, and you can do it from your account page."));
   }
   next();
 };

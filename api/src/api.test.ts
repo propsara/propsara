@@ -469,3 +469,34 @@ test("WhatsApp verification is off until a business number is set, and can gate 
   assert.equal((await post(admin)).status, 201);
   strict.close();
 });
+
+test("either a verified email or a WhatsApp-verified phone is enough to post", async () => {
+  autoVerify = false;
+  try {
+    const reg = await call("POST", "/auth/register", { name: "Jo", email: "jo@test.local", password: "password123", phone: "9876533333" });
+    const jwt = reg.body.token, id = reg.body.user.id;
+    const admin = (await call("POST", "/auth/login", { email: cfg.adminEmail, password: cfg.adminPassword })).body.token;
+    assert.equal((await call("POST", "/plots", plot, jwt)).status, 403, "neither verified");
+    assert.match((await call("POST", "/plots", plot, jwt)).body.error, /WhatsApp number or your email/);
+
+    // Verifying the phone on WhatsApp is enough, with the email still unverified.
+    const code = (await call("POST", "/auth/phone/whatsapp-code", undefined, jwt)).body.code;
+    assert.equal(await webhook([{ from: "919876533333", text: code }]), 200);
+    const me = (await call("GET", "/auth/me", undefined, jwt)).body;
+    assert.equal(me.phoneVerified, true);
+    assert.equal(me.emailVerified, false);
+    assert.equal((await call("POST", "/plots", plot, jwt)).status, 201);
+    assert.equal((await call("POST", "/saved-searches", { name: "Mine", phone: "9876533333", query: {} }, jwt)).status, 201);
+
+    // The strict setting still insists on the phone, even for someone with a verified email.
+    await db.query("UPDATE users SET phone_verified = false, email_verified = true WHERE id = $1", [id]);
+    assert.equal((await call("POST", "/plots", plot, jwt)).status, 201, "a verified email is enough by itself");
+    const strict = createApp(db, { ...cfg, requirePhoneVerified: true }, { mailer }).listen(0);
+    const r = await fetch(`http://localhost:${(strict.address() as AddressInfo).port}/api/plots`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${jwt}` }, body: JSON.stringify(plot),
+    });
+    assert.equal(r.status, 403);
+    strict.close();
+    assert.equal((await call("PATCH", `/admin/users/${id}/phone-verified`, { verified: true }, admin)).status, 204);
+  } finally { autoVerify = true; }
+});

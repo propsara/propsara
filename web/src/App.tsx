@@ -32,9 +32,8 @@ function AccountBanner() {
   const { user } = useAuth();
   const loc = useLocation();
   if (!user || user.role === "admin" || loc.pathname === "/account" || loc.pathname === "/verify-email") return null;
-  const msg = !user.emailVerified ? "Please verify your email address. We sent you a link."
-    : !user.phone ? "Add your mobile number so buyers and our team can reach you."
-    : !user.phoneVerified ? "Verify your mobile number on WhatsApp." : "";
+  const msg = !user.phone ? "Add your mobile number so buyers and our team can reach you."
+    : !user.emailVerified && !user.phoneVerified ? "Verify your WhatsApp number or your email address to start posting. Either one is enough." : "";
   if (!msg) return null;
   return <div className="banner" role="status"><div className="wrap">{msg} <Link to="/account"><b>Fix it now</b></Link></div></div>;
 }
