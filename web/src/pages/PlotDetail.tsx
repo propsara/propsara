@@ -7,13 +7,14 @@ import { useAuth } from "../auth";
 import { LeadForm, Loading } from "../components/bits";
 import Share from "../components/Share";
 import Icon from "../components/Icon";
+import PosterInfo from "../components/PosterInfo";
 import MapView from "../components/MapView";
 import PlotArt from "../components/PlotArt";
 import PlotCard from "../components/PlotCard";
 import { SizeUnits, Trust } from "../components/Trust";
 import { PriceCheck, PriceHistory, DropTag } from "../components/Pricing";
 import { SITE, apcrdaViewerLink, waLink } from "../config";
-import { DOC_KEYS, DOC_LABELS, inr, type ApcrdaResult, type DocKey, type Plot } from "../types";
+import { ACCOUNT_LABEL, DOC_KEYS, DOC_LABELS, fmtPhone, inr, type ApcrdaResult, type DocKey, type Plot } from "../types";
 
 type Slide = { src: string; label: string; isPlan: boolean };
 
@@ -23,10 +24,13 @@ function Gallery({ plot }: { plot: Plot }) {
   const apcrdaOn = useApcrdaEnabled();
   const [planFailed, setPlanFailed] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
-  const planOk = apcrdaOn && !planFailed && /^[0-9A-Za-z-]{6,30}$/.test(plot.plotCode);
+  const hidden = !!plot.plotCodeHidden;
+  const planOk = apcrdaOn && !planFailed && (hidden || /^[0-9A-Za-z-]{6,30}$/.test(plot.plotCode));
   const plan = (zoom: string, label: string): Slide => ({ src: apiUrl(`/api/apcrda/${encodeURIComponent(plot.plotCode)}/snapshot?zoom=${zoom}`), label, isPlan: true });
+  // Private plot number: only the wide-area view, fetched by listing number. No close-up, and the number never reaches the browser.
   const slides: Slide[] = [
-    ...(planOk ? [plan("medium", "Plan view"), plan("near", "Plot close-up"), plan("far", "Wider area")] : []),
+    ...(planOk ? (hidden ? [{ src: apiUrl(`/api/apcrda/plot/${plot.id}/snapshot?zoom=far`), label: "Wider area", isPlan: true }]
+      : [plan("medium", "Plan view"), plan("near", "Plot close-up"), plan("far", "Wider area")]) : []),
     ...photos.map((id, n) => ({ src: photoUrl(id), label: `Photo ${n + 1}`, isPlan: false })),
   ];
   // Seller photos lead when there are any; the plan view is the first picture otherwise.
@@ -110,7 +114,7 @@ function VerifyPanel({ plot, onSaved }: { plot: Plot; onSaved: () => void }) {
 
 export default function PlotDetail() {
   const { id } = useParams();
-  const { user, favs, toggleFav } = useAuth();
+  const { user } = useAuth();
   const navigate = useNavigate();
   const { data: p, error, reload } = useGet<Plot>(`/plots/${id}`);
   const apcrdaStatus = useGet<{ enabled: boolean }>("/apcrda/status");
@@ -118,7 +122,6 @@ export default function PlotDetail() {
   const near = useGet<(Plot & { distanceKm: number })[]>(p?.status === "approved" ? `/plots/${id}/nearby` : null);
 
   if (!p) return <div className="wrap" style={{ padding: 32 }}><Loading error={error} /></div>;
-  const fav = favs.has(p.id);
   const code = p.plotCode || `#${p.id}`;
   const costQs = `price=${Math.round(p.totalPrice)}`;
   // Rough monthly instalment: 80% loan, 20 years, 9% a year. A guide only; the Tools page lets people change every number.
@@ -136,8 +139,6 @@ export default function PlotDetail() {
         {official.data && <a href="#official">APCRDA record</a>}
         {p.lat != null && p.lng != null && <a href="#location">Location</a>}
         <span className="spacer" />
-        <button type="button" className="tool" onClick={() => (user ? toggleFav(p.id).catch(() => {}) : navigate("/login", { state: { from: `/plots/${p.id}` } }))}>
-          <Icon name="heart" size={17} filled={fav} /> {fav ? "Saved" : "Favorite"}</button>
         <Share title={p.title} text={shareText} />
       </div></nav>
 
@@ -173,7 +174,7 @@ export default function PlotDetail() {
             <div className="dcard" id="details">
               <h2>Plot details</h2>
               <dl className="kv">
-                <dt>Plot code</dt><dd>{p.plotCode || "—"}</dd>
+                <dt>Plot code</dt><dd>{p.plotCodeHidden ? "Private. Ask us for it." : p.plotCode || "—"}{p.hidePlotCode && !p.plotCodeHidden ? " (hidden from buyers)" : ""}</dd>
                 <dt>Type</dt><dd>{p.type}</dd>
                 <dt>Area</dt><dd>{p.sizeSqYd} sq.yd</dd>
                 <dt>Facing</dt><dd>{p.facing}</dd>
@@ -209,6 +210,12 @@ export default function PlotDetail() {
                 </div>);
             })()}
 
+            {user?.role === "admin" && p.poster !== undefined && (
+              <div className="dcard">
+                <h2>Posted by <span className="pill pending" style={{ fontSize: ".7rem", verticalAlign: "middle" }}>admin only</span></h2>
+                <p className="muted">Call or message the poster to confirm the listing, then tick what you checked below.</p>
+                <PosterInfo poster={p.poster} plot={p} onChanged={reload} />
+              </div>)}
             {user?.role === "admin" && <VerifyPanel key={p.id + String(p.verifiedOwner) + p.verifiedApproval} plot={p} onSaved={reload} />}
 
             {p.lat != null && p.lng != null && (
@@ -222,12 +229,25 @@ export default function PlotDetail() {
 
           <aside className="dside">
             <div className="dcard">
-              <p style={{ margin: "0 0 12px" }}><b>{SITE.seller}</b><br /><span className="muted">Seller · <a href={`mailto:${SITE.email}`}>{SITE.email}</a></span></p>
-              <a className="btn wa lg" style={{ width: "100%" }} target="_blank" rel="noopener noreferrer" href={waLink(`Hi SaraProps, I'm interested in plot ${code} (${p.title}, ${p.village}).`)}><Icon name="whatsapp" size={18} /> Chat on WhatsApp</a>
-              <p className="muted tiny">Ask about this plot, no strings attached</p>
-              <a className="btn alt lg" style={{ width: "100%" }} href={`tel:${SITE.phone}`}><Icon name="phone" size={18} /> Call now</a>
-              <a className="btn alt lg" style={{ width: "100%", marginTop: 10 }} target="_blank" rel="noopener noreferrer" href={`https://wa.me/?text=${encodeURIComponent(`${shareText}\n${window.location.href}`)}`}><Icon name="whatsapp" size={18} /> Share on WhatsApp</a>
-              <p className="muted tiny">Send this plot to family or a friend</p>
+              {(() => {
+                const c = p.contact;
+                const name = c ? c.name : SITE.seller;
+                const phone = c ? `+${c.phone}` : SITE.phone;
+                const wa = c ? `https://wa.me/${c.phone}?text=${encodeURIComponent(`Hi ${c.name}, I'm interested in your plot ${code} (${p.title}, ${p.village}) on SaraProps.`)}` : waLink(`Hi SaraProps, I'm interested in plot ${code} (${p.title}, ${p.village}).`);
+                return (<>
+                  <div className="contact-who">
+                    <span className="ci"><Icon name="user" size={20} /></span>
+                    <div>
+                      <b>{name}</b>
+                      <div className="muted">
+                        {c ? <>{ACCOUNT_LABEL[c.accountType]} · <span className="ok-text">✔ Verified phone</span></> : <>Seller · <a href={`mailto:${SITE.email}`}>{SITE.email}</a></>}
+                      </div>
+                    </div>
+                  </div>
+                  <a className="btn wa lg" style={{ width: "100%" }} target="_blank" rel="noopener noreferrer" href={wa}><Icon name="whatsapp" size={18} /> Chat on WhatsApp</a>
+                  <a className="btn alt lg" style={{ width: "100%", marginTop: 10 }} href={`tel:${phone}`}><Icon name="phone" size={18} /> Call {c ? fmtPhone(c.phone) : "now"}</a>
+                </>);
+              })()}
             </div>
             {live && (
               <div className="dcard">
@@ -235,7 +255,6 @@ export default function PlotDetail() {
                 <LeadForm path="/enquiries" plotId={p.id} submitLabel="Send enquiry" extra={(g) => ({ message: g("message") })}>
                   <div><label htmlFor="pd-msg">Message</label><textarea id="pd-msg" name="message" rows={3} maxLength={1000} /></div>
                 </LeadForm>
-                <p className="muted"><Link to="/contact?topic=plot">Submit a buyer requirement</Link></p>
               </div>)}
           </aside>
         </div>

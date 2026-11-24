@@ -60,7 +60,7 @@ test("lists and filters seeded plots", async () => {
   assert.equal((await call("GET", "/plots?type=Bogus")).status, 400);
 });
 
-test("auth, post-property moderation flow and favorites", async () => {
+test("auth and post-property moderation flow", async () => {
   assert.equal((await call("POST", "/plots", plot)).status, 401);
 
   const reg = await call("POST", "/auth/register", { name: "Sam", email: "Sam@Test.local", password: "password123" });
@@ -92,10 +92,8 @@ test("auth, post-property moderation flow and favorites", async () => {
   assert.equal(edited.body.status, "pending");
   await call("PATCH", `/admin/plots/${id}/status`, { status: "approved" }, admin);
 
-  assert.equal((await call("PUT", `/favorites/${id}`, undefined, token)).status, 204);
-  assert.deepEqual((await call("GET", "/favorites/ids", undefined, token)).body, [id]);
-  assert.equal((await call("GET", "/favorites", undefined, token)).body[0].title, "Edited plot");
-  assert.equal((await call("DELETE", `/favorites/${id}`, undefined, token)).status, 204);
+  // Favorites were removed.
+  assert.equal((await call("PUT", `/favorites/${id}`, undefined, token)).status, 404);
 
   assert.equal((await call("DELETE", `/plots/${id}`, undefined, token)).status, 204);
 });
@@ -104,8 +102,17 @@ test("enquiries and buyer requirements reach the admin", async () => {
   outbox.length = 0;
   assert.equal((await call("POST", "/enquiries", { name: "A", phone: "123" })).status, 400);
   assert.equal(outbox.length, 0, "an invalid enquiry sends nothing");
-  assert.equal((await call("POST", "/enquiries", { plotId: 1, name: "Asha", phone: "+91 98765 43210", message: "Is it available?" })).status, 201);
-  assert.equal((await call("POST", "/requirements", { name: "Ravi", phone: "9876543210", requirement: "200 sq.yd east facing", budgetMax: 5000000 })).status, 201);
+  // Phone is required, and so is agreeing to be contacted.
+  assert.equal((await call("POST", "/enquiries", { name: "Asha", phone: "", message: "Hi", consent: true })).status, 400);
+  assert.equal((await call("POST", "/enquiries", { name: "Asha", phone: "12345", message: "Hi", consent: true })).status, 400, "too short to be a phone number");
+  const noConsent = await call("POST", "/enquiries", { plotId: 1, name: "Asha", phone: "98765 43210", message: "Hi" });
+  assert.equal(noConsent.status, 400);
+  assert.match(JSON.stringify(noConsent.body.details), /agree to be contacted/i);
+  assert.equal((await call("POST", "/enquiries", { plotId: 1, name: "Asha", phone: "98765 43210", message: "Hi", consent: false })).status, 400);
+  assert.equal((await call("POST", "/requirements", { name: "Ravi", phone: "9876543210", requirement: "200 sq.yd east facing" })).status, 400);
+  assert.equal(outbox.length, 0, "nothing is sent without consent");
+  assert.equal((await call("POST", "/enquiries", { plotId: 1, name: "Asha", phone: "+91 98765 43210", message: "Is it available?", consent: true })).status, 201);
+  assert.equal((await call("POST", "/requirements", { name: "Ravi", phone: "9876543210", requirement: "200 sq.yd east facing", budgetMax: 5000000, consent: true })).status, 201);
   // The sales team is emailed about each lead.
   assert.deepEqual(outbox.map((m) => m.to), ["sales@test.local", "sales@test.local"]);
   assert.match(outbox[0].subject, /^New plot enquiry: Asha \(/);
@@ -268,11 +275,10 @@ test("email verification: unverified accounts are limited, links are single-use 
     const jwt = reg.body.token;
     const token1 = tokenFrom(outbox[0]);
 
-    // Unverified: can browse and favourite, but not post or save searches. Only a hash of the email token is ever stored.
+    // Unverified: can browse, but not post or save searches. Only a hash of the email token is ever stored.
     assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.emailVerified, false);
     assert.equal((await call("POST", "/plots", plot, jwt)).status, 403);
     assert.equal((await call("POST", "/saved-searches", { name: "Mine", phone: "9876543210", query: {} }, jwt)).status, 403);
-    assert.equal((await call("PUT", "/favorites/1", undefined, jwt)).status, 204);
 
     // Bad links and the resend limit.
     assert.equal((await call("POST", "/auth/verify-email", { token: "x".repeat(64) })).status, 400);
@@ -349,16 +355,15 @@ test("phone numbers: required at sign-up, cleaned up, editable, and verified by 
   let me = (await call("GET", "/auth/me", undefined, jwt)).body;
   assert.equal(me.phoneVerified, true);
 
-  // The same number keeps its tick; a different number loses it.
+  // The same number keeps its tick; a different number is refused.
   assert.equal((await call("PATCH", "/auth/me", { phone: "+91 98765 44444" }, jwt)).body.phoneVerified, true);
-  const changed = (await call("PATCH", "/auth/me", { phone: "9123456789" }, jwt)).body;
-  assert.equal(changed.phone, "919123456789");
-  assert.equal(changed.phoneVerified, false);
+  assert.equal((await call("PATCH", "/auth/me", { phone: "9123456789" }, jwt)).status, 403);
+  assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.phone, "919876544444");
   assert.equal((await call("PATCH", "/auth/me", { phone: "nope" }, jwt)).status, 400);
 
   // The team sees the numbers.
   const users = (await call("GET", "/admin/users", undefined, admin)).body;
-  assert.equal(users.find((u: any) => u.id === id).phone, "919123456789");
+  assert.equal(users.find((u: any) => u.id === id).phone, "919876544444");
   assert.equal((await call("GET", "/admin/users", undefined, jwt)).status, 403);
   assert.equal((await call("PATCH", `/admin/users/${id}/email-verified`, { verified: false }, admin)).status, 204);
   assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.emailVerified, false);
@@ -440,11 +445,15 @@ test("WhatsApp verification: code request, signed webhook, sender must match, ma
   assert.equal((await call("POST", "/auth/phone/whatsapp-code", undefined, jwt)).status, 400, "already verified");
   assert.equal((await call("GET", "/admin/phone-verifications", undefined, admin)).body.some((p: any) => p.userId === id), false);
 
-  // Changing the number removes the tick and any pending code.
+  // A set number can't be changed by the user.
+  assert.equal((await call("PATCH", "/auth/me", { phone: "9811122233" }, jwt)).status, 403);
+  // If the team changes it, the tick and any pending code go. (Simulated here by clearing the number.)
+  await db.query("UPDATE users SET phone = '' WHERE id = $1", [id]);
   await call("PATCH", "/auth/me", { phone: "9811122233" }, jwt);
   assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.phoneVerified, false);
   const second = await call("POST", "/auth/phone/whatsapp-code", undefined, jwt);
   assert.notEqual(second.body.code, code);
+  await db.query("UPDATE users SET phone = '' WHERE id = $1", [id]);
   await call("PATCH", "/auth/me", { phone: "9811122244" }, jwt);
   assert.equal((await db.query("SELECT 1 FROM phone_verifications WHERE user_id = $1", [id])).rows.length, 0, "pending code for the old number is dropped");
 
@@ -532,6 +541,9 @@ test("phone is the sign-in and must be verified; email is optional and never a s
     assert.equal((await call("PATCH", "/auth/me", { email: "" }, jwt)).body.email, "");
     // Another account's number or email cannot be taken.
     const other = (await call("POST", "/auth/register", { name: "Kim", password: "password123" })).body.token;
+    assert.equal((await call("PATCH", "/auth/me", { phone: "98765 33333" }, other)).status, 403, "a set number cannot be changed");
+    const otherId = (await call("GET", "/auth/me", undefined, other)).body.id;
+    await db.query("UPDATE users SET phone = '' WHERE id = $1", [otherId]);
     assert.equal((await call("PATCH", "/auth/me", { phone: "98765 33333" }, other)).status, 409);
     assert.equal(id > 0, true);
   } finally { autoVerify = true; }
@@ -660,4 +672,164 @@ test("compare returns live plots in the order asked for, with a limit of four", 
   assert.equal((await call("GET", "/plots/compare?ids=1,2,3,4,5")).status, 400);
   assert.equal((await call("GET", "/plots/compare?ids=abc")).status, 400);
   assert.equal((await call("GET", "/plots/compare")).status, 400);
+});
+
+test("admins see who posted a listing; nobody else does", async () => {
+  const admin = await adminToken();
+  const owner = await call("POST", "/auth/register", { name: "Pooja", email: "pooja@test.local", password: "password123", phone: "98765 77777" });
+  const made = await call("POST", "/plots", mk({ title: "Poster plot", plotCode: "" }), owner.body.token);
+  assert.equal(made.status, 201);
+  const id = made.body.id;
+
+  const list = (await call("GET", "/admin/plots?status=pending", undefined, admin)).body.find((x: any) => x.id === id);
+  assert.equal(list.poster.name, "Pooja");
+  assert.equal(list.poster.phone, "919876577777");
+  assert.equal(list.poster.email, "pooja@test.local");
+  assert.equal(list.poster.phoneVerified, true);
+  assert.equal(list.poster.listings >= 1, true);
+  assert.equal("password_hash" in list.poster, false);
+
+  assert.equal((await call("GET", `/plots/${id}`, undefined, admin)).body.poster.phone, "919876577777");
+  // The poster's own view, other users and the public never get these details.
+  assert.equal("poster" in (await call("GET", `/plots/${id}`, undefined, owner.body.token)).body, false);
+  await call("PATCH", `/admin/plots/${id}/status`, { status: "approved" }, admin);
+  assert.equal("poster" in (await call("GET", `/plots/${id}`)).body, false);
+  assert.equal("poster" in (await call("GET", "/plots")).body.items.find((x: any) => x.id === id), false);
+});
+
+test("a private plot number is hidden from buyers but not from the owner or admins", async () => {
+  const admin = await adminToken();
+  const owner = (await call("POST", "/auth/register", { name: "Hari", email: "hari@test.local", password: "password123" })).body.token;
+  const made = await call("POST", "/plots", mk({ title: "Private plot", village: "Privville", plotCode: "11-111-1111-11-P11", hidePlotCode: true }), owner);
+  assert.equal(made.status, 201);
+  assert.equal(made.body.hidePlotCode, true);
+  const id = made.body.id;
+  await call("PATCH", `/admin/plots/${id}/status`, { status: "approved" }, admin);
+
+  const hidden = (b: any) => b.plotCode === "" && b.plotCodeHidden === true && b.hidePlotCode === true;
+  // Everyone else: no number anywhere.
+  assert.equal(hidden((await call("GET", `/plots/${id}`)).body), true);
+  assert.equal(hidden((await call("GET", "/plots?village=Privville")).body.items[0]), true);
+  assert.equal(hidden((await call("GET", `/plots/compare?ids=${id}`)).body[0]), true);
+  const other = (await call("POST", "/auth/register", { name: "Ina", email: "ina@test.local", password: "password123" })).body.token;
+  assert.equal(hidden((await call("GET", `/plots/${id}`, undefined, other)).body), true);
+  assert.equal(JSON.stringify((await call("GET", "/plots")).body).includes("11-111-1111-11-P11"), false, "the number is nowhere in the public list");
+  assert.equal((await call("GET", "/plot-code/11-111-1111-11-P11")).status, 404, "searching by the number does not reveal the listing");
+
+  // The owner and admins still see it.
+  assert.equal((await call("GET", `/plots/${id}`, undefined, owner)).body.plotCode, "11-111-1111-11-P11");
+  assert.equal((await call("GET", `/plots/${id}`, undefined, admin)).body.plotCode, "11-111-1111-11-P11");
+  assert.equal((await call("GET", "/my/plots", undefined, owner)).body.find((x: any) => x.id === id).plotCode, "11-111-1111-11-P11");
+
+  // Turning it off makes the number public again, and it can be looked up.
+  const edit = await call("PUT", `/plots/${id}`, mk({ title: "Private plot", village: "Privville", plotCode: "11-111-1111-11-P11", hidePlotCode: false }), owner);
+  assert.equal(edit.status, 200);
+  await call("PATCH", `/admin/plots/${id}/status`, { status: "approved" }, admin);
+  assert.equal((await call("GET", `/plots/${id}`)).body.plotCode, "11-111-1111-11-P11");
+});
+
+test("a plot with a plot number is CRDA approved by default", async () => {
+  const admin = await adminToken();
+  const withCode = (await call("POST", "/plots", mk({ title: "Coded", plotCode: "22-222-2222-22-C22", approvalAuthority: "" }), admin)).body;
+  assert.equal(withCode.approvalAuthority, "CRDA");
+  assert.equal((await call("GET", `/plots/${withCode.id}`)).body.approvalAuthority, "CRDA");
+  const none = (await call("POST", "/plots", mk({ title: "No code", plotCode: "", approvalAuthority: "" }), admin)).body;
+  assert.equal(none.approvalAuthority, "");
+  // An explicit choice is respected, and a private number still counts as CRDA approved for buyers.
+  const dtcp = (await call("POST", "/plots", mk({ title: "DTCP", plotCode: "33-333-3333-33-C33", approvalAuthority: "DTCP" }), admin)).body;
+  assert.equal(dtcp.approvalAuthority, "DTCP");
+  const hid = (await call("POST", "/plots", mk({ title: "Hid", plotCode: "44-444-4444-44-C44", hidePlotCode: true }), admin)).body;
+  const seen = (await call("GET", `/plots/${hid.id}`)).body;
+  assert.equal(seen.plotCode, "");
+  assert.equal(seen.approvalAuthority, "CRDA");
+});
+
+test("sign-up asks dealer or owner: dealer by default, changeable later", async () => {
+  const dflt = await call("POST", "/auth/register", { name: "Dev", password: "password123" });
+  assert.equal(dflt.body.user.accountType, "dealer", "everyone starts as a dealer");
+  const owner = await call("POST", "/auth/register", { name: "Olga", password: "password123", accountType: "owner" });
+  assert.equal(owner.body.user.accountType, "owner");
+  assert.equal((await call("POST", "/auth/register", { name: "Bad", password: "password123", accountType: "agent" })).status, 400);
+
+  // Change it later; other settings stay as they were.
+  const jwt = dflt.body.token;
+  const before = (await call("GET", "/auth/me", undefined, jwt)).body;
+  const changed = await call("PATCH", "/auth/me", { accountType: "owner" }, jwt);
+  assert.equal(changed.status, 200);
+  assert.equal(changed.body.accountType, "owner");
+  assert.equal(changed.body.phone, before.phone);
+  assert.equal(changed.body.phoneVerified, before.phoneVerified, "changing the type does not touch verification");
+  assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.accountType, "owner");
+  assert.equal((await call("PATCH", "/auth/me", { accountType: "agent" }, jwt)).status, 400);
+  assert.equal((await call("POST", "/auth/login", { login: before.phone, password: "password123" })).body.user.accountType, "owner");
+
+  // Admins see it next to each person.
+  const admin = await adminToken();
+  assert.equal((await call("GET", "/admin/users", undefined, admin)).body.find((u: any) => u.id === dflt.body.user.id).accountType, "owner");
+});
+
+test("the time a person agreed to be contacted is kept", async () => {
+  await call("POST", "/enquiries", { name: "Cora", phone: "98765 00099", message: "Hi", consent: true });
+  assert.equal((await db.query("SELECT consent_at FROM enquiries WHERE name = 'Cora'")).rows[0].consent_at != null, true);
+});
+
+test("dealers hide the plot number by default, owners and admins show it, and an explicit choice wins", async () => {
+  const admin = await adminToken();
+  const dealer = (await call("POST", "/auth/register", { name: "Dina", password: "password123", accountType: "dealer" })).body.token;
+  const owner = (await call("POST", "/auth/register", { name: "Omar2", password: "password123", accountType: "owner" })).body.token;
+  const code = (n: string) => `55-555-${n}-55-D55`;
+
+  const d1 = (await call("POST", "/plots", mk({ title: "Dealer default", plotCode: code("1001") }), dealer)).body;
+  assert.equal(d1.hidePlotCode, true, "dealer: hidden unless they choose to show it");
+  const d2 = (await call("POST", "/plots", mk({ title: "Dealer shows", plotCode: code("1002"), hidePlotCode: false }), dealer)).body;
+  assert.equal(d2.hidePlotCode, false);
+  const o1 = (await call("POST", "/plots", mk({ title: "Owner default", plotCode: code("1003") }), owner)).body;
+  assert.equal(o1.hidePlotCode, false, "owner: shown by default");
+  const o2 = (await call("POST", "/plots", mk({ title: "Owner hides", plotCode: code("1004"), hidePlotCode: true }), owner)).body;
+  assert.equal(o2.hidePlotCode, true);
+  const a1 = (await call("POST", "/plots", mk({ title: "Admin default", plotCode: code("1005") }), admin)).body;
+  assert.equal(a1.hidePlotCode, false, "team posts show the number");
+
+  // Editing without saying anything keeps the earlier choice.
+  const kept = await call("PUT", `/plots/${d1.id}`, mk({ title: "Dealer default", plotCode: code("1001") }), dealer);
+  assert.equal(kept.body.hidePlotCode, true);
+  const shown = await call("PUT", `/plots/${d1.id}`, mk({ title: "Dealer default", plotCode: code("1001"), hidePlotCode: false }), dealer);
+  assert.equal(shown.body.hidePlotCode, false);
+});
+
+test("an enquiry about a plot goes to the dealer or owner who posted it", async () => {
+  const admin = await adminToken();
+  const seller = await call("POST", "/auth/register", { name: "Sela", email: "sela@test.local", password: "password123", phone: "98765 66601" });
+  const noMail = await call("POST", "/auth/register", { name: "Nomi", password: "password123", phone: "98765 66602" });
+  const teamPlot = (await call("POST", "/plots", mk({ title: "Team plot", plotCode: "" }), admin)).body;
+  const sellerPlot = (await call("POST", "/plots", mk({ title: "Sela plot", plotCode: "" }), seller.body.token)).body;
+  const noMailPlot = (await call("POST", "/plots", mk({ title: "Nomi plot", plotCode: "" }), noMail.body.token)).body;
+  for (const p of [sellerPlot, noMailPlot]) await call("PATCH", `/admin/plots/${p.id}/status`, { status: "approved" }, admin);
+  const ask = (plotId: number, name: string) => call("POST", "/enquiries", { plotId, name, phone: "98765 43210", message: "Is it available?", consent: true });
+
+  // The seller's plot: emailed to the seller (verified address), not to the SaraProps team.
+  outbox.length = 0;
+  assert.equal((await ask(sellerPlot.id, "Buyer One")).status, 201);
+  assert.deepEqual(outbox.map((m) => m.to), ["sela@test.local"]);
+  assert.match(outbox[0].subject, /^New enquiry on your plot: Buyer One/);
+
+  // A seller with no email still gets it in their account, and nobody else is emailed.
+  outbox.length = 0;
+  assert.equal((await ask(noMailPlot.id, "Buyer Two")).status, 201);
+  assert.equal(outbox.length, 0);
+
+  // A team-added plot goes to the SaraProps team.
+  outbox.length = 0;
+  await call("POST", "/enquiries", { plotId: teamPlot.id, name: "Buyer Three", phone: "98765 43210", consent: true });
+  assert.deepEqual(outbox.map((m) => m.to), ["sales@test.local"]);
+
+  // Each seller sees only the enquiries on their own plots.
+  const mineSela = (await call("GET", "/my/enquiries", undefined, seller.body.token)).body;
+  assert.deepEqual(mineSela.map((e: any) => e.name), ["Buyer One"]);
+  assert.equal(mineSela[0].plotTitle, "Sela plot");
+  assert.deepEqual((await call("GET", "/my/enquiries", undefined, noMail.body.token)).body.map((e: any) => e.name), ["Buyer Two"]);
+  assert.equal((await call("GET", "/my/enquiries")).status, 401);
+  // The admin dashboard still lists everything.
+  const all = (await call("GET", "/admin/enquiries", undefined, admin)).body.map((e: any) => e.name);
+  for (const n of ["Buyer One", "Buyer Two", "Buyer Three"]) assert.equal(all.includes(n), true);
 });

@@ -1,32 +1,34 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { apiUrl, photoUrl, useApcrdaEnabled } from "../api";
-import { useAuth } from "../auth";
 import PlotArt from "./PlotArt";
 import { isVerified } from "./Trust";
 import { DropTag, FairChip } from "./Pricing";
 import { useCompare } from "../compare";
 import { SITE, waLink } from "../config";
 import { ShareButton } from "./Share";
+import EnquiryModal from "./EnquiryModal";
 import Icon from "./Icon";
 import { inr, type Plot } from "../types";
 
 export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: Plot; distanceKm?: number; row?: boolean }) {
-  const { user, favs, toggleFav } = useAuth();
   const navigate = useNavigate();
   const cmp = useCompare();
-  const fav = favs.has(p.id);
   // Thumbnail: APCRDA's medium-zoom plan view when the plot has a code, else the seller's photo, else generated art.
   const apcrdaOn = useApcrdaEnabled();
   const [planFailed, setPlanFailed] = useState(false);
-  const plan = apcrdaOn && !planFailed && /^[0-9A-Za-z-]{6,30}$/.test(p.plotCode)
-    ? apiUrl(`/api/apcrda/${encodeURIComponent(p.plotCode)}/snapshot?zoom=medium`) : null;
+  const [enquiring, setEnquiring] = useState(false);
+  // A private plot number is never in the page, so its picture comes by listing number and is only the wide view.
+  const plan = apcrdaOn && !planFailed
+    ? (p.plotCodeHidden ? apiUrl(`/api/apcrda/plot/${p.id}/snapshot?zoom=far`)
+      : /^[0-9A-Za-z-]{6,30}$/.test(p.plotCode) ? apiUrl(`/api/apcrda/${encodeURIComponent(p.plotCode)}/snapshot?zoom=medium`) : null) : null;
   const sqft = Math.round(p.sizeSqYd * 9);
   const days = Math.max(0, Math.floor((Date.now() - new Date(p.approvedAt ?? p.createdAt).getTime()) / 86_400_000));
   const listed = days === 0 ? "Listed today" : days === 1 ? "Listed yesterday" : days < 60 ? `Listed ${days} days ago` : `Listed ${new Date(p.approvedAt ?? p.createdAt).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}`;
   const shareText = `${p.title} in ${p.village}: ${inr(p.totalPrice)} (₹${p.pricePerSqYd.toLocaleString("en-IN")}/sq.yd, ${p.sizeSqYd} sq.yd, ${p.facing} facing) on SaraProps`;
   const thumb = plan ? (<><img className="cover" src={plan} alt="" loading="lazy" onError={() => setPlanFailed(true)} /><span className="ring" aria-hidden="true" /></>)
     : p.coverPhotoId ? <img className="cover" src={photoUrl(p.coverPhotoId)} alt="" loading="lazy" /> : <PlotArt id={p.id} />;
+  const waMsgLink = waLink(`Hi SaraProps, I'm interested in plot ${p.plotCode || "#" + p.id} (${p.title}, ${p.village}).`);
   const waMsg = `Hi SaraProps, I'm interested in plot ${p.plotCode || "#" + p.id} (${p.title}, ${p.village}).`;
 
   // A click anywhere on the card opens the plot. Links, buttons and the Compare tick keep doing their own job,
@@ -46,10 +48,6 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
           <div className="rimg">{thumb}</div>
           <span className="ptype">{p.type}</span>
         </Link>
-        <button className="fav" aria-label={fav ? "Remove favorite" : "Add favorite"} aria-pressed={fav}
-          onClick={() => (user ? toggleFav(p.id).catch(() => {}) : navigate("/login", { state: { from: `/plots/${p.id}` } }))}>
-          <Icon name="heart" size={17} filled={fav} />
-        </button>
       </div>
 
       <div className="rbody">
@@ -86,10 +84,6 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
         <span className="area">{p.sizeSqYd}<small>sq.yd</small></span>
         <span className="kind">{p.type}</span>
       </Link>
-      <button className="fav" aria-label={fav ? "Remove favorite" : "Add favorite"}
-        onClick={() => (user ? toggleFav(p.id).catch(() => {}) : navigate("/login", { state: { from: `/plots/${p.id}` } }))}>
-        <Icon name="heart" size={18} filled={fav} />
-      </button>
       <div className="body">
         <div className="priceline"><span className="price">{inr(p.totalPrice)}</span><DropTag p={p} /></div>
         <div className="muted">₹{p.pricePerSqYd.toLocaleString("en-IN")} / sq.yd</div>
@@ -105,13 +99,12 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
         </div>
         <div className="muted listed">{listed}</div>
         <label className="cmp"><input type="checkbox" checked={cmp.has(p.id)} disabled={!cmp.has(p.id) && cmp.full} onChange={() => cmp.toggle(p.id)} /> Compare</label>
-        <div className="actions">
-          <a className="btn alt sm" href={`tel:${SITE.phone}`}><Icon name="phone" size={15} /> Call</a>
-          <ShareButton title={p.title} text={shareText} path={`/plots/${p.id}`} />
-          <a className="btn wa sm" target="_blank" rel="noopener noreferrer"
-            href={waLink(`Hi SaraProps, I'm interested in plot ${p.plotCode || "#" + p.id} (${p.title}, ${p.village}).`)}><Icon name="whatsapp" size={15} /> WhatsApp</a>
+        <div className="actions two">
+          <Link className="btn" to={`/plots/${p.id}`}>View Details</Link>
+          <button type="button" className="btn alt" onClick={() => setEnquiring(true)} aria-haspopup="dialog">Send Enquiry</button>
         </div>
       </div>
+      {enquiring && <EnquiryModal plotId={p.id} title={p.title} onClose={() => setEnquiring(false)} />}
     </div>
   );
 }

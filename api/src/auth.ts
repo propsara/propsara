@@ -13,12 +13,13 @@ const registerInput = z.object({
   email: z.union([z.literal(""), z.string().trim().toLowerCase().email().max(200)]).optional().transform(v => v || null),
   password: z.string().min(8).max(100),
   phone: phoneField,
+  accountType: z.enum(["dealer", "owner"]).default("dealer"),
 });
 // "login" is a mobile number or an email address (admins sign in with email). "email" is still accepted for older clients.
 const loginInput = z.object({ login: z.string().trim().min(1).max(200).optional(), email: z.string().trim().max(200).optional(), password: z.string().min(1).max(100) })
   .refine(d => d.login || d.email, { message: "Enter your mobile number" });
 
-const publicUser = (u: any) => ({ id: u.id, name: u.name, email: u.email ?? "", role: u.role, emailVerified: !!u.email_verified, phone: u.phone ?? "", phoneVerified: !!u.phone_verified });
+const publicUser = (u: any) => ({ id: u.id, name: u.name, email: u.email ?? "", role: u.role, emailVerified: !!u.email_verified, phone: u.phone ?? "", phoneVerified: !!u.phone_verified, accountType: u.account_type === "owner" ? "owner" : "dealer" });
 
 const TOKEN_HOURS = 24;
 const RESEND_AFTER_SECONDS = 60;
@@ -56,8 +57,8 @@ export function authRouter(db: Db, cfg: Config, mailer: Mailer) {
     let rows: any[];
     try {
       rows = (await db.query(
-        "INSERT INTO users (email, name, password_hash, phone) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id, name, email, role, email_verified, phone, phone_verified",
-        [d.email, d.name, hash, d.phone])).rows;
+        "INSERT INTO users (email, name, password_hash, phone, account_type) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING id, name, email, role, email_verified, phone, phone_verified, account_type",
+        [d.email, d.name, hash, d.phone, d.accountType])).rows;
     } catch { rows = []; }
     if (!rows[0]) throw new HttpError(409, "An account with this mobile number or email already exists");
     const emailSent = d.email ? await sendVerification(db, cfg, mailer, rows[0]) : false;
@@ -77,17 +78,18 @@ export function authRouter(db: Db, cfg: Config, mailer: Mailer) {
   });
 
   r.get("/me", requireAuth, async (req, res) => {
-    const u = (await db.query("SELECT id, name, email, role, email_verified, phone, phone_verified FROM users WHERE id = $1", [req.user!.id])).rows[0];
+    const u = (await db.query("SELECT id, name, email, role, email_verified, phone, phone_verified, account_type FROM users WHERE id = $1", [req.user!.id])).rows[0];
     if (!u) throw new HttpError(401, "Account no longer exists");
     res.json(publicUser(u));
   });
 
-  // Change the phone number and/or the optional email. A changed number or address is no longer marked verified.
+  // Change the optional email (or add a phone number to an old account that has none). A set phone number can't be changed.
   r.patch("/me", requireAuth, async (req, res) => {
-    const d = z.object({ phone: phoneField.optional(), email: registerInput.shape.email }).parse(req.body);
+    const d = z.object({ phone: phoneField.optional(), email: registerInput.shape.email, accountType: z.enum(["dealer", "owner"]).optional() }).parse(req.body);
     const me = (await db.query("SELECT phone, email FROM users WHERE id = $1", [req.user!.id])).rows[0];
     if (!me) throw new HttpError(401, "Account no longer exists");
     const phone = d.phone ?? me.phone;
+    if (me.phone && phone !== me.phone) throw new HttpError(403, "Your mobile number can't be changed. Contact us if it needs updating.");
     const email = "email" in req.body ? d.email : me.email;
     if (phone !== me.phone && (await db.query("SELECT 1 FROM users WHERE phone = $1 AND id <> $2", [phone, req.user!.id])).rows[0]) throw new HttpError(409, "Another account already uses this mobile number");
     if (email && email !== me.email && (await db.query("SELECT 1 FROM users WHERE email = $1 AND id <> $2", [email, req.user!.id])).rows[0]) throw new HttpError(409, "Another account already uses this email");
@@ -95,8 +97,9 @@ export function authRouter(db: Db, cfg: Config, mailer: Mailer) {
     const { rows } = await db.query(
       `UPDATE users SET phone = $2, email = $3,
          phone_verified = CASE WHEN phone = $2 THEN phone_verified ELSE false END,
-         email_verified = CASE WHEN email IS NOT DISTINCT FROM $3 THEN email_verified ELSE false END WHERE id = $1
-       RETURNING id, name, email, role, email_verified, phone, phone_verified`, [req.user!.id, phone, email]);
+         email_verified = CASE WHEN email IS NOT DISTINCT FROM $3 THEN email_verified ELSE false END,
+         account_type = COALESCE($4, account_type) WHERE id = $1
+       RETURNING id, name, email, role, email_verified, phone, phone_verified, account_type`, [req.user!.id, phone, email, d.accountType ?? null]);
     if (email && email !== me.email) await sendVerification(db, cfg, mailer, rows[0]);
     res.json(publicUser(rows[0]));
   });
@@ -137,7 +140,7 @@ export function authRouter(db: Db, cfg: Config, mailer: Mailer) {
     if (!row) throw new HttpError(400, "This link is invalid or has expired. Sign in and ask for a new one.");
     await db.query("UPDATE users SET email_verified = true WHERE id = $1", [row.user_id]);
     await db.query("DELETE FROM email_tokens WHERE user_id = $1", [row.user_id]);
-    const u = (await db.query("SELECT id, name, email, role, email_verified, phone, phone_verified FROM users WHERE id = $1", [row.user_id])).rows[0];
+    const u = (await db.query("SELECT id, name, email, role, email_verified, phone, phone_verified, account_type FROM users WHERE id = $1", [row.user_id])).rows[0];
     res.json({ user: publicUser(u) });
   });
 

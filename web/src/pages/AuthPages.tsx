@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { errorText } from "../api";
 import { useAuth } from "../auth";
 import Logo from "../components/Logo";
+import AccountTypePicker from "../components/AccountType";
 
 function AuthForm({ mode }: { mode: "login" | "register" }) {
   const { user, login, register } = useAuth();
@@ -22,7 +23,7 @@ function AuthForm({ mode }: { mode: "login" | "register" }) {
         await login(g("login"), g("password"));
         navigate(from, { replace: true });
       } else {
-        const { emailSent } = await register(g("name"), g("email"), g("password"), g("phone"));
+        const { emailSent } = await register(g("name"), g("email"), g("password"), g("phone"), (g("accountType") === "owner" ? "owner" : "dealer"));
         navigate("/account", { replace: true, state: { welcome: true, emailSent, from } });
       }
     } catch (x) { setErr(errorText(x)); setBusy(false); }
@@ -51,6 +52,7 @@ function AuthForm({ mode }: { mode: "login" | "register" }) {
                 <input id="a-login" name="login" required autoComplete="username" placeholder="98765 43210" /></div>
             : <div><label htmlFor="a-phone">Mobile number (we verify it on WhatsApp)</label>
                 <input id="a-phone" name="phone" type="tel" required inputMode="tel" autoComplete="tel" placeholder="98765 43210" /></div>}
+          {!isLogin && <AccountTypePicker />}
           {!isLogin && <div><label htmlFor="a-email">Email (optional)</label>
             <input id="a-email" name="email" type="email" autoComplete="email" placeholder="Only needed for email updates" /></div>}
           <div><label htmlFor="a-pass">Password{isLogin ? "" : " (min 8 characters)"}</label>

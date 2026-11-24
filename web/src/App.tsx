@@ -17,7 +17,6 @@ import { CompareTray } from "./compare";
 import VerifyEmail from "./pages/VerifyEmail";
 import Tools from "./pages/Tools";
 import { PostProperty, EditProperty } from "./pages/PostProperty";
-import MyListings from "./pages/MyListings";
 import Admin from "./pages/Admin";
 import Icon from "./components/Icon";
 
@@ -42,7 +41,7 @@ function AccountBanner() {
 }
 
 function Layout() {
-  const { user, logout, favs } = useAuth();
+  const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   useEffect(() => { setOpen(false); window.scrollTo({ top: 0, left: 0, behavior: "instant" }); }, [loc.pathname]);
@@ -56,10 +55,10 @@ function Layout() {
           <NavLink to="/plot-code">Plot Code</NavLink>
           <NavLink to="/tools">Tools</NavLink>
           <NavLink to="/contact">Contact</NavLink>
-          {user && <NavLink to="/saved">Saved ({favs.size})</NavLink>}
-          {user && <NavLink to="/account">Account</NavLink>}
+          {user && <NavLink to="/saved">Alerts</NavLink>}
+          {user && <NavLink to="/account">My account</NavLink>}
           {user?.role === "admin" && <NavLink to="/admin">Admin</NavLink>}
-          {user ? (<><NavLink to="/my-listings">My listings</NavLink><button className="link" onClick={logout}>Sign out</button></>)
+          {user ? (<button className="link" onClick={logout}>Sign out</button>)
             : (<Link className="btn alt sm" to="/login">Sign in / Sign up</Link>)}
           <Link className="btn sm" to="/post">Post Property</Link>
         </nav>
@@ -77,8 +76,8 @@ function Layout() {
             <li><Link to="/search">Search plots</Link></li>
             <li><Link to="/plot-code">Plot code lookup</Link></li><li><Link to="/contact?topic=plot">Buyer requirement</Link></li></ul></div>
           <div><h4>Account</h4><ul>
-            <li><Link to="/post">Post property</Link></li><li><Link to="/my-listings">My listings</Link></li>
-            <li><Link to="/saved">Saved plots &amp; alerts</Link></li><li><Link to="/tools">Buyer tools</Link></li><li><Link to="/login">Sign in</Link></li></ul></div>
+            <li><Link to="/post">Post property</Link></li><li><Link to="/account">My account</Link></li>
+            <li><Link to="/saved">Search alerts</Link></li><li><Link to="/tools">Buyer tools</Link></li><li><Link to="/login">Sign in</Link></li></ul></div>
           <div><h4>Contact</h4><ul>
             <li>{SITE.seller}</li>
             <li><a href={`tel:${SITE.phone}`}>{SITE.phone}</a></li>
@@ -109,13 +108,14 @@ export default function App() {
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />
         <Route path="saved" element={<Guard><Saved /></Guard>} />
-        <Route path="favorites" element={<Navigate to="/saved" replace />} />
+        <Route path="favorites" element={<Navigate to="/saved" replace />} /> {/* favorites were removed */}
         <Route path="tools" element={<Tools />} />
         <Route path="compare" element={<Compare />} />
         <Route path="account" element={<Guard><Account /></Guard>} />
         <Route path="verify-email" element={<VerifyEmail />} />
         <Route path="post" element={<Guard><PostProperty /></Guard>} />
-        <Route path="my-listings" element={<Guard><MyListings /></Guard>} />
+        <Route path="my-listings" element={<Navigate to="/account" replace />} />
+        <Route path="enquiries" element={<Navigate to="/account?tab=enquiries" replace />} />
         <Route path="my-listings/:id/edit" element={<Guard><EditProperty /></Guard>} />
         <Route path="admin" element={<Guard admin><Admin /></Guard>} />
         <Route path="*" element={<div className="wrap narrow" style={{ padding: "64px 20px" }}><h1>Page not found</h1><p><Link className="btn" to="/">Back home</Link></p></div>} />
