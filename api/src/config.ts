@@ -3,9 +3,12 @@ import { randomBytes } from "node:crypto";
 
 const prod = process.env.NODE_ENV === "production";
 
+/** A missing or invalid setting. The message names the setting, never its value, so it is safe to show. */
+export class ConfigError extends Error {}
+
 function jwtSecret(): string {
   if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
-  if (prod) throw new Error("JWT_SECRET is required in production");
+  if (prod) throw new ConfigError("JWT_SECRET is required in production");
   console.warn("JWT_SECRET not set: using a random secret (tokens reset on restart)");
   return randomBytes(32).toString("hex");
 }
@@ -23,7 +26,7 @@ export interface Config {
 }
 
 export function loadConfig(): Config {
-  if (prod && !process.env.DATABASE_URL) throw new Error("DATABASE_URL is required in production");
+  if (prod && !process.env.DATABASE_URL) throw new ConfigError("DATABASE_URL is required in production");
   return {
     port: Number(process.env.PORT ?? 4000),
     jwtSecret: jwtSecret(),

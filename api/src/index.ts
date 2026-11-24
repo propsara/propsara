@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import express from "express";
 import { boot } from "./bootstrap.js";
+import { ConfigError } from "./config.js";
 
 // Deployed entry (Vercel "express" service): a thin app that finishes database setup on the
 // first request, then hands every request to the real app from createApp().
@@ -10,7 +11,10 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   console.error("Startup failed", err);
-  res.status(500).json({ error: "Service unavailable" });
+  // Safe diagnostics only: a missing setting's name, or a database/network error code. Never values.
+  const reason = err instanceof ConfigError ? err.message : undefined;
+  const code = typeof (err as { code?: unknown })?.code === "string" ? (err as { code: string }).code : undefined;
+  res.status(500).json({ error: "Service unavailable", ...(reason && { reason }), ...(code && { code }) });
 });
 export default app;
 
