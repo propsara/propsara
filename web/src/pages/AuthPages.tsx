@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { errorText } from "../api";
 import { useAuth } from "../auth";
 import Logo from "../components/Logo";
@@ -34,6 +34,10 @@ function AuthForm({ mode }: { mode: "login" | "register" }) {
         <ul><li>Save plots and compare later</li><li>Post your property free</li><li>Get direct calls and WhatsApp enquiries</li></ul>
       </aside>
       <div className="auth-main"><div className="auth-card">
+        <div className="seg" role="tablist" aria-label="Sign in or create account" style={{ margin: "0 0 20px" }}>
+          <button type="button" role="tab" aria-selected={isLogin} className={isLogin ? "on" : ""} onClick={() => navigate("/login", { state: { from }, replace: true })}>Sign in</button>
+          <button type="button" role="tab" aria-selected={!isLogin} className={!isLogin ? "on" : ""} onClick={() => navigate("/register", { state: { from }, replace: true })}>Create account</button>
+        </div>
         <h1>{isLogin ? "Sign in" : "Create account"}</h1>
         <p className="muted">{isLogin ? "Enter your details to continue." : "It takes less than a minute."}</p>
         <form className="stack" onSubmit={submit}>
@@ -43,7 +47,6 @@ function AuthForm({ mode }: { mode: "login" | "register" }) {
             <input id="a-pass" name="password" type="password" required minLength={isLogin ? 1 : 8} autoComplete={isLogin ? "current-password" : "new-password"} /></div>
           {err && <div className="alert" role="alert">{err}</div>}
           <button className="btn lg" disabled={busy}>{isLogin ? "Sign in" : "Create account"}</button>
-          <p className="muted">{isLogin ? <>New here? <Link to="/register" state={{ from }}>Create an account</Link></> : <>Already registered? <Link to="/login" state={{ from }}>Sign in</Link></>}</p>
         </form>
       </div></div>
     </div>

@@ -45,7 +45,7 @@ function Layout() {
           {user && <NavLink to="/favorites">Favorites ({favs.size})</NavLink>}
           {user?.role === "admin" && <NavLink to="/admin">Admin</NavLink>}
           {user ? (<><NavLink to="/my-listings">My listings</NavLink><button className="link" onClick={logout}>Sign out</button></>)
-            : (<><NavLink to="/login">Sign in</NavLink><NavLink to="/register">Create account</NavLink></>)}
+            : (<Link className="btn alt sm" to="/login">Sign in / Sign up</Link>)}
           <Link className="btn sm" to="/post">Post Property</Link>
         </nav>
       </div></header>
