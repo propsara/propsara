@@ -25,7 +25,7 @@ export function Trust({ plot: p }: { plot: Plot }) {
         <li className={p.verifiedApproval ? "ok" : p.approvalAuthority ? "maybe" : "no"}>
           {p.approvalAuthority ? (<>
             <b>{p.verifiedApproval ? "✔ " : ""}{p.approvalAuthority} approval{p.approvalNumber ? ` · No. ${p.approvalNumber}` : ""}</b>
-            <span>{p.verifiedApproval ? "Checked by SaraProps" : "Declared by the seller, not yet verified"}</span>
+            <span>{p.verifiedApproval ? "Checked by SaraProps" : p.approvalAuthority === "CRDA" && !p.approvalNumber ? "LPS plot with a plot number, so CRDA approved by default. Approval number not yet checked" : "Declared by the seller, not yet verified"}</span>
           </>) : <b>No approval details given</b>}
         </li>
       </ul>

@@ -33,10 +33,10 @@ Other scripts: `npm test` (API tests), `npm run typecheck`, `npm run build` (web
 | `/map` | Map search with filters and "search as I move" |
 | `/plot-code` | Plot code lookup with area price context |
 | `/tools` | Buyer tools: land unit converter (gajam, cents, guntas, acres), stamp duty estimate, loan EMI |
-| `/saved` | Saved plots and saved searches with WhatsApp alerts |
+| `/saved` | Saved searches with WhatsApp alerts |
 | `/requirement`, `/contact` | Buyer requirement and contact forms |
 | `/login`, `/register` | Accounts |
-| `/favorites`, `/post`, `/my-listings` | Signed-in: favorites, post and manage listings |
+| `/account`, `/post` | Signed-in: my account (listings, enquiries, profile) and post a property |
 | `/admin` | Admin: approve or reject listings, view enquiries and requirements |
 
 ## API (all under `/api`)
@@ -47,7 +47,7 @@ Photos: `GET /photos/:id`, `POST /plots/:id/photos` (raw JPEG/PNG/WebP body, max
 
 Saved searches (signed in): `GET|POST /saved-searches`, `POST /saved-searches/:id/seen`, `DELETE /saved-searches/:id`.
 
-Signed in: `GET /auth/me`, `POST|PUT|DELETE /plots`, `GET /my/plots`, `GET /favorites`, `GET /favorites/ids`, `PUT|DELETE /favorites/:id`.
+Signed in: `GET /auth/me`, `POST|PUT|DELETE /plots`, `GET /my/plots`, `GET /my/enquiries`.
 
 Admin: `PATCH /admin/plots/:id/verification`, `GET /admin/alerts`, `PATCH /admin/alerts/:id/sent`, `GET /admin/stats`, `GET /admin/plots?status=`, `PATCH /admin/plots/:id/status`, `GET /admin/enquiries`, `GET /admin/requirements`.
 

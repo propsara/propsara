@@ -270,6 +270,16 @@ test("approving a listing fetches its APCRDA details and pictures ahead of time"
   assert.equal((await x.call("POST", `/admin/plots/${mine.id}/apcrda-refresh`, undefined, user)).status, 403);
   assert.equal((await x.call("POST", `/admin/plots/${mine.id}/apcrda-refresh`, undefined, admin)).status, 204);
   assert.equal(exportHits, exp0 + 9);
+
+  // Private plot number: the picture is served by listing number and is always the wide view, whatever zoom is asked for.
+  const byId = async (zoom: string) => { const r = await fetch(`${x.url}/apcrda/plot/${mine.id}/snapshot?zoom=${zoom}`); return { status: r.status, type: r.headers.get("content-type") }; };
+  assert.deepEqual(await byId("far"), { status: 200, type: "image/png" });
+  await x.d.query("UPDATE plots SET hide_plot_code = true WHERE id = $1", [mine.id]);
+  const before = exportHits;
+  assert.equal((await byId("near")).status, 200);
+  assert.equal((await byId("medium")).status, 200);
+  assert.equal(exportHits, before, "near and medium were not even fetched: the stored wide view was served");
+  assert.equal((await fetch(`${x.url}/apcrda/plot/99999/snapshot`)).status, 404);
   const noCode = (await x.call("POST", "/plots", { ...plotBody, plotCode: "", title: "No code" }, admin)).body;
   assert.equal((await x.call("POST", `/admin/plots/${noCode.id}/apcrda-refresh`, undefined, admin)).status, 400);
 

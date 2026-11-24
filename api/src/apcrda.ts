@@ -453,6 +453,21 @@ export function apcrdaRouter(db: Db, cfg: Config) {
     res.json({ matches: await searchCodes(cfg.apcrdaBase, q) });
   });
 
+  // Picture by listing number, for plots whose owner keeps the plot number private. Only the wide view is served for those:
+  // the close-up and medium views print plot numbers on the map. The code is looked up here and never sent to the browser.
+  r.get("/plot/:id/snapshot", async (req, res) => {
+    enabled();
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) throw new HttpError(400, "Invalid id");
+    const row = (await db.query("SELECT plot_code, hide_plot_code FROM plots WHERE id = $1 AND status = 'approved'", [id])).rows[0];
+    if (!row?.plot_code) throw new HttpError(404, "No picture for this plot");
+    const asked = z.enum(ZOOMS).default("far").parse(req.query.zoom);
+    const zoom = row.hide_plot_code ? "far" : asked;
+    const png = await loadSnapshot(db, cfg, normalizeCode(row.plot_code), zoom, throttle(req, res));
+    res.set({ "content-type": "image/png", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" });
+    res.send(png);
+  });
+
   r.get("/:code/snapshot", async (req, res) => {
     enabled();
     const code = normalizeCode(String(req.params.code));

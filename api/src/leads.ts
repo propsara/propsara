@@ -3,18 +3,21 @@ import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import type { Db } from "./db.js";
 import type { Config } from "./config.js";
-import { HttpError, parseId, requireAdmin } from "./http.js";
-import { COLS, DOC_KEYS, cleanDocs, toPlot } from "./plots.js";
+import { HttpError, parseId, requireAdmin, requireAuth } from "./http.js";
+import { COLS, DOC_KEYS, cleanDocs, posters, toPlot } from "./plots.js";
 import { queueAlerts, queuePriceDropAlerts } from "./alerts.js";
 import { refreshApcrda, warmApcrda } from "./apcrda.js";
 import { leadMail, type Mailer } from "./mail.js";
 
-const phone = z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/, "Enter a valid phone number");
+const phone = z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/, "Enter a valid phone number").refine((s) => s.replace(/\D/g, "").length >= 10, "Enter a valid phone number");
+// The person must agree to be contacted. The time of agreement is kept with the enquiry.
+const consent = z.literal(true, { message: "Please agree to be contacted so we can reply" });
 const enquiryInput = z.object({
   plotId: z.number().int().positive().optional(),
   name: z.string().trim().min(2).max(80),
   phone,
   message: z.string().trim().max(1000).default(""),
+  consent,
 });
 const requirementInput = z.object({
   name: z.string().trim().min(2).max(80),
@@ -22,12 +25,13 @@ const requirementInput = z.object({
   email: z.union([z.literal(""), z.string().trim().email().max(200)]).default(""),
   requirement: z.string().trim().min(5).max(1500),
   budgetMax: z.number().int().positive().nullable().default(null),
+  consent,
 });
 
 /** Emails the sales team about a new lead. Never fails the request: the lead is already saved. */
-async function notifyLead(cfg: Config, mailer: Mailer, kind: "enquiry" | "requirement", f: Parameters<typeof leadMail>[1]) {
-  if (!cfg.leadsEmail) return;
-  try { await mailer.send({ to: cfg.leadsEmail, ...leadMail(kind, f) }); }
+async function notifyLead(cfg: Config, mailer: Mailer, kind: "enquiry" | "requirement", f: Parameters<typeof leadMail>[1], to = cfg.leadsEmail) {
+  if (!to) return;
+  try { await mailer.send({ to, ...leadMail(kind, f) }); }
   catch (e) { console.error(`Could not email the ${kind} (${mailer.name}):`, e instanceof Error ? e.message : e); }
 }
 
@@ -40,20 +44,35 @@ export function leadsRouter(db: Db, cfg: Config, mailer: Mailer) {
   r.post("/enquiries", limiter, async (req, res) => {
     const d = enquiryInput.parse(req.body);
     let plotLabel: string | undefined;
+    // An enquiry about a plot goes to the dealer or owner who posted it. Team-added plots and general messages go to the SaraProps team.
+    let seller: { email: string | null; verified: boolean } | null = null;
     if (d.plotId) {
-      const row = (await db.query("SELECT title, village, plot_code FROM plots WHERE id = $1 AND status = 'approved'", [d.plotId])).rows[0];
+      const row = (await db.query(
+        `SELECT p.title, p.village, p.plot_code, u.role, u.email, u.email_verified
+         FROM plots p LEFT JOIN users u ON u.id = p.owner_id WHERE p.id = $1 AND p.status = 'approved'`, [d.plotId])).rows[0];
       if (!row) throw new HttpError(404, "Plot not found");
       plotLabel = `${row.plot_code ? row.plot_code + " · " : ""}${row.title}, ${row.village}`;
+      if (row.role && row.role !== "admin") seller = { email: row.email, verified: !!row.email_verified };
     }
-    await db.query("INSERT INTO enquiries (plot_id, name, phone, message) VALUES ($1,$2,$3,$4)", [d.plotId ?? null, d.name, d.phone, d.message]);
-    await notifyLead(cfg, mailer, "enquiry", { name: d.name, phone: d.phone, plot: plotLabel, text: d.message });
+    await db.query("INSERT INTO enquiries (plot_id, name, phone, message, consent_at) VALUES ($1,$2,$3,$4, now())", [d.plotId ?? null, d.name, d.phone, d.message]);
+    // The seller always sees it in their account; they also get an email when they have a verified address.
+    if (!seller) await notifyLead(cfg, mailer, "enquiry", { name: d.name, phone: d.phone, plot: plotLabel, text: d.message });
+    else if (seller.email && seller.verified) await notifyLead(cfg, mailer, "enquiry", { name: d.name, phone: d.phone, plot: plotLabel, text: d.message, forSeller: true }, seller.email);
     res.status(201).json({ ok: true });
+  });
+
+  // The dealer's or owner's own inbox: enquiries about the plots they posted.
+  r.get("/my/enquiries", requireAuth, async (req, res) => {
+    const { rows } = await db.query(
+      `SELECT e.id, e.plot_id, p.title AS plot_title, e.name, e.phone, e.message, e.created_at
+       FROM enquiries e JOIN plots p ON p.id = e.plot_id WHERE p.owner_id = $1 ORDER BY e.created_at DESC LIMIT 200`, [req.user!.id]);
+    res.json(rows.map((x: any) => ({ id: x.id, plotId: x.plot_id, plotTitle: x.plot_title, name: x.name, phone: x.phone, message: x.message, createdAt: x.created_at })));
   });
 
   r.post("/requirements", limiter, async (req, res) => {
     const d = requirementInput.parse(req.body);
     await db.query(
-      "INSERT INTO buyer_requirements (name, phone, email, requirement, budget_max) VALUES ($1,$2,$3,$4,$5)",
+      "INSERT INTO buyer_requirements (name, phone, email, requirement, budget_max, consent_at) VALUES ($1,$2,$3,$4,$5, now())",
       [d.name, d.phone, d.email, d.requirement, d.budgetMax]);
     await notifyLead(cfg, mailer, "requirement", { name: d.name, phone: d.phone, email: d.email, text: d.requirement, budget: d.budgetMax });
     res.status(201).json({ ok: true });
@@ -85,7 +104,8 @@ export function adminRouter(db: Db, cfg: Config) {
     const { rows } = status
       ? await db.query(`SELECT ${COLS} FROM plots WHERE status = $1 ORDER BY created_at DESC`, [status])
       : await db.query(`SELECT ${COLS} FROM plots ORDER BY created_at DESC`);
-    res.json(rows.map(toPlot));
+    const who = await posters(db, rows.map((x: any) => x.owner_id));
+    res.json(rows.map((x: any) => ({ ...toPlot(x), poster: x.owner_id != null ? who.get(x.owner_id) ?? null : null })));
   });
 
   r.patch("/plots/:id/status", async (req, res) => {
@@ -107,8 +127,8 @@ export function adminRouter(db: Db, cfg: Config) {
 
   // Fallback for when email is not set up yet, or a customer cannot receive it.
   r.get("/users", async (_req, res) => {
-    const { rows } = await db.query("SELECT id, name, email, role, email_verified, phone, phone_verified, created_at FROM users ORDER BY created_at DESC LIMIT 200");
-    res.json(rows.map((u: any) => ({ id: u.id, name: u.name, email: u.email, role: u.role, emailVerified: u.email_verified, phone: u.phone, phoneVerified: u.phone_verified, createdAt: u.created_at })));
+    const { rows } = await db.query("SELECT id, name, email, role, email_verified, phone, phone_verified, account_type, created_at FROM users ORDER BY created_at DESC LIMIT 200");
+    res.json(rows.map((u: any) => ({ id: u.id, name: u.name, email: u.email, role: u.role, emailVerified: u.email_verified, phone: u.phone, phoneVerified: u.phone_verified, accountType: u.account_type, createdAt: u.created_at })));
   });
 
   r.patch("/users/:id/email-verified", async (req, res) => {

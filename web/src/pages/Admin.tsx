@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errorText, useGet } from "../api";
 import { Loading } from "../components/bits";
+import PosterInfo from "../components/PosterInfo";
 import { fmtPhone, inr, type Plot, type Status } from "../types";
 
 interface Stats { pending: number; approved: number; users: number; enquiries: number; requirements: number; alerts: number; apcrdaPictures: number; apcrdaMegabytes: number }
@@ -9,7 +10,7 @@ interface AlertRow { id: number; kind: string; note: string; searchName: string;
 interface Enquiry { id: number; plotId: number | null; plotTitle: string | null; name: string; phone: string; message: string; createdAt: string }
 interface Req { id: number; name: string; phone: string; email: string; requirement: string; budgetMax: number | null; createdAt: string }
 type Tab = "pending" | "approved" | "rejected" | "enquiries" | "requirements" | "alerts" | "users";
-interface AdminUser { id: number; name: string; email: string; role: string; emailVerified: boolean; phone: string; phoneVerified: boolean; createdAt: string }
+interface AdminUser { accountType: "dealer" | "owner"; id: number; name: string; email: string; role: string; emailVerified: boolean; phone: string; phoneVerified: boolean; createdAt: string }
 interface WaPending { userId: number; name: string; phone: string; code: string; requestedAt: string }
 
 const date = (s: string) => new Date(s).toLocaleString();
@@ -54,12 +55,20 @@ export default function Admin() {
       {err && <div className="alert">{err}</div>}
 
       {isPlots && (!plots.data ? <Loading error={plots.error} /> : plots.data.length === 0 ? <p className="muted">Nothing here.</p> : (
-        <table><thead><tr><th>Listing</th><th>Village</th><th>Price</th><th>Posted</th><th /></tr></thead>
+        <table className="plots-admin"><thead><tr><th>Listing</th><th>Details</th><th>Posted by</th><th>Price</th><th /></tr></thead>
           <tbody>{plots.data.map((p) => (
             <tr key={p.id}>
-              <td><Link to={`/plots/${p.id}`}>{p.title}</Link><div className="muted">{p.plotCode}</div></td>
-              <td>{p.village}</td><td>{inr(p.totalPrice)}</td><td>{date(p.createdAt)}</td>
+              <td><Link to={`/plots/${p.id}`}><b>{p.title}</b></Link><div className="muted">{p.plotCode || "No plot code"}</div><div className="muted">{date(p.createdAt)}</div></td>
+              <td>
+                <div>{p.type} · {p.sizeSqYd} sq.yd · {p.facing} facing</div>
+                <div className="muted">{p.village}{p.landmark ? `, ${p.landmark}` : ""}</div>
+                <div className="muted">{p.approvalAuthority ? `${p.approvalAuthority}${p.approvalNumber ? " " + p.approvalNumber : ""}` : "No approval stated"}{Object.values(p.docs ?? {}).some(Boolean) ? ` · docs: ${Object.entries(p.docs ?? {}).filter(([, v]) => v).length} declared` : ""}</div>
+                <div className="muted">{p.verifiedOwner || p.verifiedApproval ? "Partly verified" : "Nothing verified yet"}</div>
+              </td>
+              <td><PosterInfo poster={p.poster} plot={p} compact /></td>
+              <td><b>{inr(p.totalPrice)}</b><div className="muted">₹{p.pricePerSqYd.toLocaleString("en-IN")}/sq.yd</div></td>
               <td style={{ whiteSpace: "nowrap" }}>
+                <Link className="btn alt sm" to={`/plots/${p.id}`}>Review</Link>{" "}
                 {p.status !== "approved" && <button className="btn sm" onClick={() => setStatus(p, "approved")}>Approve</button>}{" "}
                 {p.status !== "rejected" && <button className="btn danger sm" onClick={() => setStatus(p, "rejected")}>Reject</button>}</td>
             </tr>))}</tbody></table>))}
@@ -96,7 +105,7 @@ export default function Admin() {
           <table><thead><tr><th>Person</th><th>Email</th><th>Mobile</th><th>Joined</th></tr></thead>
             <tbody>{users.data.map((u) => (
               <tr key={u.id}>
-                <td>{u.name}{u.role === "admin" && <span className="pill" style={{ marginLeft: 6 }}>admin</span>}</td>
+                <td>{u.name}{u.role === "admin" ? <span className="pill" style={{ marginLeft: 6 }}>admin</span> : <div className="muted">{u.accountType === "owner" ? "Owner" : "Dealer"}</div>}</td>
                 <td>{u.email ? <a href={`mailto:${u.email}`}>{u.email}</a> : <span className="muted">no email</span>}<div>
                   <span className={"pill " + (u.emailVerified ? "approved" : "pending")}>{u.emailVerified ? "verified" : "not verified"}</span>
                   {u.role !== "admin" && <> <button className="link" onClick={() => setUserFlag(u.id, "email-verified", !u.emailVerified)}>{u.emailVerified ? "undo" : "mark verified"}</button></>}</div></td>

@@ -67,14 +67,14 @@ export function verificationMail(name: string, link: string): Omit<Mail, "to"> {
 }
 
 /** Email to the sales team when a visitor asks about a plot or posts a requirement. */
-export function leadMail(kind: "enquiry" | "requirement", f: { name: string; phone: string; email?: string; plot?: string; text?: string; budget?: number | null }): Omit<Mail, "to"> {
+export function leadMail(kind: "enquiry" | "requirement", f: { name: string; phone: string; email?: string; plot?: string; text?: string; budget?: number | null; forSeller?: boolean }): Omit<Mail, "to"> {
   const rows: [string, string][] = [
     ["Name", f.name], ["Phone", f.phone], ...(f.email ? [["Email", f.email] as [string, string]] : []),
     ...(f.plot ? [["Plot", f.plot] as [string, string]] : []),
     ...(f.budget ? [["Budget", `₹${f.budget.toLocaleString("en-IN")}`] as [string, string]] : []),
     ...(f.text ? [["Message", f.text] as [string, string]] : []),
   ];
-  const title = kind === "enquiry" ? "New plot enquiry" : "New buyer requirement";
+  const title = kind === "enquiry" ? (f.forSeller ? "New enquiry on your plot" : "New plot enquiry") : "New buyer requirement";
   return {
     subject: `${title}: ${f.name}${f.plot ? ` (${f.plot})` : ""}`,
     text: `${title} on SaraProps\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nCall or WhatsApp them soon.`,

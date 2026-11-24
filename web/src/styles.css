@@ -79,7 +79,10 @@ nav.main .btn{margin-left:8px}
 /* Layout bits */
 #root{display:flex;flex-direction:column;min-height:100vh}
 main{flex:1 0 auto;width:100%}
-section{padding:56px 0}section.alt{background:var(--bg2)}
+section{padding:40px 0}section.alt{background:var(--bg2)}
+/* The first block of a page starts close to the header; spacing between later sections stays roomier. */
+main>section:first-child{padding-top:24px}
+@media(max-width:700px){section{padding:28px 0}main>section:first-child{padding-top:14px}}
 .sec-head{display:flex;justify-content:space-between;align-items:end;gap:12px;margin-bottom:22px;flex-wrap:wrap}
 .sec-head h2{margin:0}.sec-head .kicker{font-size:.76rem;font-weight:800;letter-spacing:.16em;text-transform:uppercase;color:var(--brand-2);margin-bottom:4px}
 .sec-head a.more{font-weight:700;color:var(--brand-2)}
@@ -391,3 +394,92 @@ body.fullmap footer.site{display:none}
 
 .clickable{cursor:pointer}
 .clickable a,.clickable button,.clickable label{cursor:pointer}
+
+/* Contact page */
+.contact-hero{background:linear-gradient(180deg,var(--bg2),var(--bg));border-bottom:1px solid var(--line);padding:28px 0 20px}
+main>section.contact-hero:first-child{padding-top:28px}
+.contact-hero .kicker{font-size:.78rem;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--brand);margin-bottom:6px}
+.contact-hero h1{margin-bottom:8px}.contact-hero p{max-width:620px;margin:0}
+.contact-body{padding:24px 0 48px}
+.contact-grid{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:start;max-width:1100px;margin:0 auto}
+.contact-info{display:grid;gap:16px}
+.contact-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.contact-list a{display:flex;gap:14px;align-items:center;padding:12px;border-radius:12px;color:var(--fg)}
+.contact-list a:hover{background:var(--bg2)}
+.contact-list b{display:block}.contact-list small{color:var(--muted);font-size:.88rem}
+.ci{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--brand) 10%,transparent);color:var(--brand)}
+.ci.wa{background:#e3f6ec;color:#1a9d5c}
+.ticks{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:10px}
+.ticks li{display:flex;gap:10px;align-items:flex-start}.ticks .ico-i{color:#1a9d5c;margin-top:3px}
+.contact-form .seg{margin:0 0 20px}
+.contact-form form.stack{max-width:none}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:900px){.contact-grid{grid-template-columns:1fr}.row2{grid-template-columns:1fr}}
+@media(prefers-color-scheme:dark){.ci.wa{background:#12372b;color:#9be3bf}}
+.dside .row2{grid-template-columns:1fr}
+
+/* Admin: poster details */
+.poster{display:grid;gap:6px;font-size:.9rem}
+.poster-line{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.poster-line a{display:inline-flex;gap:5px;align-items:center}
+.poster-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.poster.compact{min-width:230px}
+table.plots-admin td{vertical-align:top}
+
+/* Post / edit property: two columns. Plot, listing and photos on the left; approval, documents and submit on the right. */
+.post-head{max-width:1180px;margin:0 auto 20px;text-align:left}
+.post-head h1{margin-bottom:6px}.post-head p{margin:0}
+.post-grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px;align-items:start;max-width:1180px;margin:0 auto;text-align:left}
+.post-main,.post-side{display:grid;gap:16px;min-width:0}
+.post-side{position:sticky;top:90px}
+.post-grid .dcard h2{margin-bottom:6px}
+.post-grid .dcard>.muted{margin:0 0 14px}
+.post-grid .field{margin-bottom:14px}
+.post-grid .row2{margin-bottom:0}
+.more-fields{margin-top:4px;border-top:1px solid var(--line);padding-top:10px}
+.more-fields summary{cursor:pointer;color:var(--muted);font-weight:600;font-size:.9rem;margin-bottom:10px}
+.publish .total{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
+.publish .total b{font-size:1.6rem;letter-spacing:-.02em}
+.post-grid fieldset.docs{border:0;padding:0;margin:0}
+.post-grid fieldset.docs legend{font-weight:700;margin-bottom:8px;padding:0}
+@media(max-width:1000px){.post-grid{grid-template-columns:1fr}.post-side{position:static}}
+
+/* Dealer / Owner choice */
+.acct-type{border:0;padding:0;margin:0}
+.acct-type legend{font-size:.76rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:0;margin-bottom:6px}
+.acct-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.acct-opt{display:flex;gap:10px;align-items:flex-start;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer;margin:0;text-transform:none;letter-spacing:0;background:var(--surface)}
+.acct-opt:has(input:checked){border-color:var(--brand);background:color-mix(in srgb,var(--brand) 7%,transparent)}
+.acct-opt:has(input:focus-visible){outline:3px solid color-mix(in srgb,var(--brand) 45%,transparent);outline-offset:2px}
+.acct-opt input{margin-top:3px;width:auto}
+.acct-opt b{display:block;font-size:.95rem;color:var(--fg);font-weight:700}
+.acct-opt small{display:block;font-size:.8rem;color:var(--muted);font-weight:400}
+@media(max-width:420px){.acct-opts{grid-template-columns:1fr}}
+
+.consent{display:flex;gap:10px;align-items:flex-start;margin:0;text-transform:none;letter-spacing:0;font-size:.88rem;font-weight:400;color:var(--muted);cursor:pointer}
+.consent input{width:auto;margin-top:3px;flex:none}
+.btn:disabled{opacity:.5;cursor:not-allowed;box-shadow:none;filter:grayscale(.3)}
+
+.contact-who{display:flex;gap:12px;align-items:center;margin-bottom:14px}
+.contact-who b{font-size:1.05rem}
+.ok-text{color:#1a7f4b;font-weight:600}
+
+/* Vertical card: two equal actions, like a brochure card. */
+.actions.two{gap:10px}
+.actions.two .btn{flex:1;padding:11px 12px;font-size:.92rem}
+.actions.two .btn.alt{background:var(--surface);color:var(--fg);border:1.5px solid var(--line);box-shadow:none}
+.actions.two .btn.alt:hover{border-color:var(--brand)}
+.wa-ico{color:#1fa855}
+
+/* Dialog */
+.modal-back{position:fixed;inset:0;z-index:4000;background:rgba(5,12,16,.55);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
+.modal{position:relative;width:min(440px,100%);max-height:calc(100dvh - 32px);overflow:auto;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:var(--shadow-lg);text-align:left;cursor:auto}
+.modal h2{margin-bottom:4px;padding-right:32px}
+.modal form.stack{max-width:none}
+.modal .row2{grid-template-columns:1fr}
+.modal-x{position:absolute;top:12px;right:12px;width:34px;height:34px;border:0;border-radius:50%;background:var(--bg2);color:var(--fg);font-size:1rem;cursor:pointer}
+.modal-x:hover{background:var(--line)}
+.actions.two .btn{flex:1 1 0;min-width:0;white-space:nowrap;padding:11px 8px}
+/* Two actions in exactly equal columns. */
+.actions.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.actions.two .btn{width:100%;flex:none;padding:11px 6px;font-size:.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

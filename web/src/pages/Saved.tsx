@@ -1,10 +1,8 @@
 import { useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, errorText, useGet } from "../api";
-import { useAuth } from "../auth";
 import { Loading } from "../components/bits";
 import { inr, type SavedSearch } from "../types";
-import { FavoritesList } from "./Favorites";
 
 export function describeQuery(q: SavedSearch["query"]): string {
   const parts = [
@@ -50,17 +48,11 @@ function SearchesList() {
 }
 
 export default function Saved() {
-  const [sp, setSp] = useSearchParams();
-  const { favs } = useAuth();
-  const tab = sp.get("tab") === "searches" ? "searches" : "plots";
   return (
     <section><div className="wrap">
-      <h1>Saved</h1>
-      <div className="seg" role="tablist" aria-label="Saved items" style={{ marginBottom: 20 }}>
-        <button type="button" role="tab" aria-selected={tab === "plots"} className={tab === "plots" ? "on" : ""} onClick={() => setSp({}, { replace: true })}>Plots ({favs.size})</button>
-        <button type="button" role="tab" aria-selected={tab === "searches"} className={tab === "searches" ? "on" : ""} onClick={() => setSp({ tab: "searches" }, { replace: true })}>Searches &amp; alerts</button>
-      </div>
-      {tab === "plots" ? <FavoritesList /> : <SearchesList />}
+      <h1>Search alerts</h1>
+      <p className="muted" style={{ marginBottom: 20 }}>We message you on WhatsApp when a plot matching one of your searches is listed.</p>
+      <SearchesList />
     </div></section>
   );
 }

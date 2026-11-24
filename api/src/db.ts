@@ -53,6 +53,8 @@ DO $$ BEGIN
 EXCEPTION WHEN OTHERS THEN NULL;
 END $$;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_verified BOOLEAN NOT NULL DEFAULT false;
+-- Whether the person sells as a dealer or as the owner. Everyone starts as a dealer.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS account_type TEXT NOT NULL DEFAULT 'dealer';
 CREATE TABLE IF NOT EXISTS phone_verifications (
   user_id INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   phone TEXT NOT NULL,
@@ -86,6 +88,8 @@ CREATE TABLE IF NOT EXISTS plots (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE plots ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+-- Owners can keep the plot number private from everyone except themselves and admins.
+ALTER TABLE plots ADD COLUMN IF NOT EXISTS hide_plot_code BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE plots ADD COLUMN IF NOT EXISTS approval_authority TEXT NOT NULL DEFAULT '';
 ALTER TABLE plots ADD COLUMN IF NOT EXISTS approval_number TEXT NOT NULL DEFAULT '';
 ALTER TABLE plots ADD COLUMN IF NOT EXISTS docs JSONB NOT NULL DEFAULT '{}';
@@ -147,11 +151,7 @@ CREATE INDEX IF NOT EXISTS plot_price_history_idx ON plot_price_history(plot_id,
 INSERT INTO plot_price_history (plot_id, price_per_sq_yd, size_sq_yd, recorded_at)
   SELECT p.id, p.price_per_sq_yd, p.size_sq_yd, p.created_at FROM plots p
   WHERE NOT EXISTS (SELECT 1 FROM plot_price_history h WHERE h.plot_id = p.id);
-CREATE TABLE IF NOT EXISTS favorites (
-  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  plot_id INT NOT NULL REFERENCES plots(id) ON DELETE CASCADE,
-  PRIMARY KEY (user_id, plot_id)
-);
+DROP TABLE IF EXISTS favorites;
 CREATE TABLE IF NOT EXISTS enquiries (
   id SERIAL PRIMARY KEY,
   plot_id INT REFERENCES plots(id) ON DELETE SET NULL,
@@ -169,6 +169,9 @@ CREATE TABLE IF NOT EXISTS buyer_requirements (
   budget_max BIGINT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- When the person agreed to be contacted about the enquiry.
+ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS consent_at TIMESTAMPTZ;
+ALTER TABLE buyer_requirements ADD COLUMN IF NOT EXISTS consent_at TIMESTAMPTZ;
 `;
 
 export async function migrate(db: Db): Promise<void> {

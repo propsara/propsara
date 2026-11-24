@@ -3,10 +3,20 @@ export interface FairPrice { basis: string; medianPerSqYd: number; diffPct: numb
 export interface PriceDrop { fromPerSqYd: number; toPerSqYd: number; pct: number; changedAt: string }
 export type Status = "pending" | "approved" | "rejected";
 
+/** Shown to admins only. */
+export interface Poster { accountType: AccountType; id: number; name: string; email: string; phone: string; emailVerified: boolean; phoneVerified: boolean; role: string; joinedAt: string; listings: number; liveListings: number }
+
 export interface Plot {
+  poster?: Poster | null;
+  /** The dealer or owner to contact for this plot, or null to use the SaraProps team. */
+  contact?: { name: string; accountType: AccountType; phone: string } | null;
   id: number;
   ownerId: number | null;
   plotCode: string;
+  /** The owner keeps the plot number private. */
+  hidePlotCode: boolean;
+  /** Set by the API when the number was removed from this response (the viewer is not the owner or an admin). */
+  plotCodeHidden?: boolean;
   title: string;
   village: string;
   type: "Residential" | "Commercial";
@@ -38,8 +48,10 @@ export interface Plot {
 
 export interface PlotPage { items: Plot[]; total: number; page: number; limit: number }
 export interface Meta { total: number; avgPricePerSqYd: number; villages: { name: string; count: number; avgPricePerSqYd: number }[] }
-export interface User { id: number; name: string; email: string; role: "user" | "admin"; emailVerified: boolean; phone: string; phoneVerified: boolean }
-export type PlotInput = Pick<Plot, "approvalAuthority" | "approvalNumber" | "docs" | "title" | "plotCode" | "village" | "type" | "facing" | "sizeSqYd" | "pricePerSqYd" | "landmark" | "lat" | "lng" | "description">;
+export type AccountType = "dealer" | "owner";
+export const ACCOUNT_LABEL: Record<AccountType, string> = { dealer: "Dealer", owner: "Owner" };
+export interface User { id: number; name: string; email: string; role: "user" | "admin"; emailVerified: boolean; phone: string; phoneVerified: boolean; accountType: AccountType }
+export type PlotInput = Pick<Plot, "approvalAuthority" | "approvalNumber" | "docs" | "title" | "plotCode" | "hidePlotCode" | "village" | "type" | "facing" | "sizeSqYd" | "pricePerSqYd" | "landmark" | "lat" | "lng" | "description">;
 
 export const FACINGS = ["East", "West", "North", "South", "North-East", "North-West", "South-East", "South-West"];
 
