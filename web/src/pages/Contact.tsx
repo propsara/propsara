@@ -7,14 +7,14 @@ export default function Contact() {
   const plot = sp.get("topic") === "plot";
 
   return (
-    <section><div className="wrap">
+    <section><div className="wrap"><div className="narrow">
       <h1>Contact us</h1>
       <p style={{ marginBottom: 20 }}>
         <a className="btn alt" href={`tel:${SITE.phone}`}>Call {SITE.phone}</a>{" "}
         <a className="btn wa" target="_blank" rel="noopener noreferrer" href={waLink("Hi SaraProps")}>Chat on WhatsApp</a>
       </p>
 
-      <div className="seg" role="tablist" aria-label="Topic" style={{ margin: "0 0 20px" }}>
+      <div className="seg" role="tablist" aria-label="Topic" style={{ marginBottom: 20 }}>
         <button type="button" role="tab" aria-selected={!plot} className={!plot ? "on" : ""} onClick={() => setSp({}, { replace: true })}>Send a message</button>
         <button type="button" role="tab" aria-selected={plot} className={plot ? "on" : ""} onClick={() => setSp({ topic: "plot" }, { replace: true })}>I'm looking for a plot</button>
       </div>
@@ -33,6 +33,6 @@ export default function Contact() {
           <div><label htmlFor="ct-msg">Message</label><textarea id="ct-msg" name="message" rows={4} maxLength={1000} /></div>
         </LeadForm>
       )}
-    </div></section>
+    </div></div></section>
   );
 }

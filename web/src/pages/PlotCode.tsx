@@ -26,13 +26,15 @@ export default function PlotCode() {
 
   return (
     <section><div className="wrap">
+      <div className="narrow">
       <h1>Plot code lookup</h1>
       <p className="muted">Enter a plot code (for example <code>SP-MAN-1000</code>) to see its details, area price context and nearby plots.</p>
-      <form className="stack" style={{ maxWidth: 480 }} onSubmit={lookup}>
+      <form className="stack" onSubmit={lookup}>
         <div><label htmlFor="pc">Plot code</label><input id="pc" value={code} onChange={(e) => setCode(e.target.value)} required maxLength={40} /></div>
         <button className="btn" disabled={busy}>{busy ? "Searching…" : "Search"}</button>
       </form>
       {err && <div className="alert" style={{ marginTop: 16 }}>{err}</div>}
+      </div>
       {res && (<div style={{ marginTop: 24 }}>
         <div className="two">
           <div className="panel">

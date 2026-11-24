@@ -52,11 +52,11 @@ function PlotForm({ initial, onSave, label }: { initial?: Plot; onSave: (d: Plot
 export function PostProperty() {
   const navigate = useNavigate();
   return (
-    <section><div className="wrap">
+    <section><div className="wrap"><div className="narrow">
       <h1>Post property</h1>
       <p className="muted">New listings are reviewed before they appear publicly.</p>
       <PlotForm label="Submit for review" onSave={async (d) => { await api("POST", "/plots", d); navigate("/my-listings"); }} />
-    </div></section>
+    </div></div></section>
   );
 }
 
@@ -65,10 +65,10 @@ export function EditProperty() {
   const navigate = useNavigate();
   const { data, error } = useGet<Plot>(`/plots/${id}`);
   return (
-    <section><div className="wrap">
+    <section><div className="wrap"><div className="narrow">
       <h1>Edit listing</h1>
       <p className="muted">Saving changes sends the listing back for review.</p>
       {data ? <PlotForm initial={data} label="Save changes" onSave={async (d) => { await api("PUT", `/plots/${id}`, d); navigate("/my-listings"); }} /> : <Loading error={error} />}
-    </div></section>
+    </div></div></section>
   );
 }

@@ -4,7 +4,7 @@ import { SITE, waLink } from "../config";
 import { inr, type Plot } from "../types";
 
 const PALETTES: [string, string][] = [
-  ["#10b981", "#0f766e"], ["#0ea5a4", "#155e75"], ["#22c55e", "#15803d"], ["#f59e0b", "#b45309"], ["#14b8a6", "#1e40af"],
+  ["#2b5fb8", "#0b2f3a"], ["#12667a", "#0b3340"], ["#3a6fd0", "#16367f"], ["#d4a937", "#7a5a17"], ["#1d7f93", "#1d4b9c"],
 ];
 
 /** Generated survey-map style artwork, unique per plot (no photos needed). */

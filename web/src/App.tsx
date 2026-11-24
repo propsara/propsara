@@ -89,7 +89,7 @@ export default function App() {
         <Route path="my-listings" element={<Guard><MyListings /></Guard>} />
         <Route path="my-listings/:id/edit" element={<Guard><EditProperty /></Guard>} />
         <Route path="admin" element={<Guard admin><Admin /></Guard>} />
-        <Route path="*" element={<div className="wrap" style={{ padding: 40 }}><h1>Page not found</h1><Link to="/">Back home</Link></div>} />
+        <Route path="*" element={<div className="wrap narrow" style={{ padding: "64px 20px" }}><h1>Page not found</h1><p><Link className="btn" to="/">Back home</Link></p></div>} />
       </Route>
     </Routes>
   );
