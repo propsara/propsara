@@ -52,10 +52,9 @@ function Layout() {
         <button className="btn alt sm menu-btn" onClick={() => setOpen(!open)} aria-expanded={open}>Menu</button>
         <nav className={"main" + (open ? " open" : "")}>
           <NavLink to="/search">Search</NavLink>
-          <NavLink to="/plot-code">Plot Code</NavLink>
+          {/* <NavLink to="/plot-code">Plot Code</NavLink> */}
           <NavLink to="/tools">Tools</NavLink>
           <NavLink to="/contact">Contact</NavLink>
-          {user && <NavLink to="/saved">Alerts</NavLink>}
           {user && <NavLink to="/account">My account</NavLink>}
           {user?.role === "admin" && <NavLink to="/admin">Admin</NavLink>}
           {user ? (<button className="link" onClick={logout}>Sign out</button>)
