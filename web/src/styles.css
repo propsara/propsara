@@ -223,3 +223,8 @@ fieldset.docs legend{font-size:.76rem;font-weight:700;letter-spacing:.04em;text-
 .gallery .main .ring{position:absolute;z-index:1;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border:3px solid #d4a937;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.9),0 2px 10px rgba(0,0,0,.45);background:rgba(29,75,156,.25)}
 .gallery .thumbs button{position:relative}
 .gallery .thumbs .ring{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border:2px solid #d4a937;border-radius:50%;box-shadow:0 0 0 1.5px rgba(255,255,255,.9);background:rgba(29,75,156,.25)}
+
+/* Account reminder */
+.banner{background:#fff3cd;color:#664d03;padding:10px 0;font-size:.92rem;border-bottom:1px solid #eadb9d}
+.banner a{text-decoration:underline}
+@media (prefers-color-scheme:dark){.banner{background:#3a2f0a;color:#f3dc92;border-color:#5a4a12}}

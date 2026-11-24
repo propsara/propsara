@@ -11,6 +11,8 @@ import PlotCode from "./pages/PlotCode";
 import Contact from "./pages/Contact";
 import { Login, Register } from "./pages/AuthPages";
 import Saved from "./pages/Saved";
+import Account from "./pages/Account";
+import VerifyEmail from "./pages/VerifyEmail";
 import Tools from "./pages/Tools";
 import { PostProperty, EditProperty } from "./pages/PostProperty";
 import MyListings from "./pages/MyListings";
@@ -23,6 +25,18 @@ function Guard({ admin, children }: { admin?: boolean; children: ReactNode }) {
   if (!user) return <Navigate to="/login" state={{ from: loc.pathname }} replace />;
   if (admin && user.role !== "admin") return <Navigate to="/" replace />;
   return <>{children}</>;
+}
+
+/** A gentle reminder while the email or phone is not yet confirmed. */
+function AccountBanner() {
+  const { user } = useAuth();
+  const loc = useLocation();
+  if (!user || user.role === "admin" || loc.pathname === "/account" || loc.pathname === "/verify-email") return null;
+  const msg = !user.emailVerified ? "Please verify your email address. We sent you a link."
+    : !user.phone ? "Add your mobile number so buyers and our team can reach you."
+    : !user.phoneVerified ? "Verify your mobile number on WhatsApp." : "";
+  if (!msg) return null;
+  return <div className="banner" role="status"><div className="wrap">{msg} <Link to="/account"><b>Fix it now</b></Link></div></div>;
 }
 
 function Layout() {
@@ -41,12 +55,14 @@ function Layout() {
           <NavLink to="/tools">Tools</NavLink>
           <NavLink to="/contact">Contact</NavLink>
           {user && <NavLink to="/saved">Saved ({favs.size})</NavLink>}
+          {user && <NavLink to="/account">Account</NavLink>}
           {user?.role === "admin" && <NavLink to="/admin">Admin</NavLink>}
           {user ? (<><NavLink to="/my-listings">My listings</NavLink><button className="link" onClick={logout}>Sign out</button></>)
             : (<Link className="btn alt sm" to="/login">Sign in / Sign up</Link>)}
           <Link className="btn sm" to="/post">Post Property</Link>
         </nav>
       </div></header>
+      <AccountBanner />
       <main><Outlet /></main>
       <footer className="site"><div className="wrap">
         <div className="cols">
@@ -89,6 +105,8 @@ export default function App() {
         <Route path="saved" element={<Guard><Saved /></Guard>} />
         <Route path="favorites" element={<Navigate to="/saved" replace />} />
         <Route path="tools" element={<Tools />} />
+        <Route path="account" element={<Guard><Account /></Guard>} />
+        <Route path="verify-email" element={<VerifyEmail />} />
         <Route path="post" element={<Guard><PostProperty /></Guard>} />
         <Route path="my-listings" element={<Guard><MyListings /></Guard>} />
         <Route path="my-listings/:id/edit" element={<Guard><EditProperty /></Guard>} />

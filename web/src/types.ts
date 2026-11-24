@@ -33,7 +33,7 @@ export interface Plot {
 
 export interface PlotPage { items: Plot[]; total: number; page: number; limit: number }
 export interface Meta { total: number; avgPricePerSqYd: number; villages: { name: string; count: number; avgPricePerSqYd: number }[] }
-export interface User { id: number; name: string; email: string; role: "user" | "admin" }
+export interface User { id: number; name: string; email: string; role: "user" | "admin"; emailVerified: boolean; phone: string; phoneVerified: boolean }
 export type PlotInput = Pick<Plot, "approvalAuthority" | "approvalNumber" | "docs" | "title" | "plotCode" | "village" | "type" | "facing" | "sizeSqYd" | "pricePerSqYd" | "landmark" | "lat" | "lng" | "description">;
 
 export const FACINGS = ["East", "West", "North", "South", "North-East", "North-West", "South-East", "South-West"];
@@ -67,3 +67,6 @@ export interface ApcrdaPlot {
   boundary: [number, number][]; center: { lat: number; lng: number } | null; mapsLink: string | null; source: "APCRDA GIS";
 }
 export interface ApcrdaResult { plot: ApcrdaPlot; fetchedAt: string; cached: boolean }
+
+/** "919876543210" -> "+91 98765 43210" */
+export const fmtPhone = (p: string) => (p.length === 12 && p.startsWith("91") ? `+91 ${p.slice(2, 7)} ${p.slice(7)}` : p ? `+${p}` : "");

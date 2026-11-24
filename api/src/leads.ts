@@ -92,6 +92,36 @@ export function adminRouter(db: Db, cfg: Config) {
     res.json(toPlot(rows[0]));
   });
 
+  // Fallback for when email is not set up yet, or a customer cannot receive it.
+  r.get("/users", async (_req, res) => {
+    const { rows } = await db.query("SELECT id, name, email, role, email_verified, phone, phone_verified, created_at FROM users ORDER BY created_at DESC LIMIT 200");
+    res.json(rows.map((u: any) => ({ id: u.id, name: u.name, email: u.email, role: u.role, emailVerified: u.email_verified, phone: u.phone, phoneVerified: u.phone_verified, createdAt: u.created_at })));
+  });
+
+  r.patch("/users/:id/email-verified", async (req, res) => {
+    const d = z.object({ verified: z.boolean() }).parse(req.body);
+    const { rows } = await db.query("UPDATE users SET email_verified = $2 WHERE id = $1 AND role <> 'admin' RETURNING id", [parseId(req.params.id), d.verified]);
+    if (!rows[0]) throw new HttpError(404, "User not found");
+    res.status(204).end();
+  });
+
+  // People who tapped "Verify on WhatsApp": check the business inbox for a message with their code from their number.
+  r.get("/phone-verifications", async (_req, res) => {
+    const { rows } = await db.query(
+      `SELECT v.user_id, u.name, u.phone, v.code, v.requested_at FROM phone_verifications v JOIN users u ON u.id = v.user_id
+       WHERE v.expires_at > now() AND NOT u.phone_verified ORDER BY v.requested_at DESC LIMIT 100`);
+    res.json(rows.map((x: any) => ({ userId: x.user_id, name: x.name, phone: x.phone, code: x.code, requestedAt: x.requested_at })));
+  });
+
+  // Set after the team has confirmed the number (a WhatsApp message with the code from that number, or a phone call) and confirmed it belongs to the person.
+  r.patch("/users/:id/phone-verified", async (req, res) => {
+    const d = z.object({ verified: z.boolean() }).parse(req.body);
+    const { rows } = await db.query("UPDATE users SET phone_verified = $2 WHERE id = $1 AND role <> 'admin' AND phone <> '' RETURNING id", [parseId(req.params.id), d.verified]);
+    if (!rows[0]) throw new HttpError(404, "User not found, or no phone number on file");
+    if (d.verified) await db.query("DELETE FROM phone_verifications WHERE user_id = $1", [rows[0].id]);
+    res.status(204).end();
+  });
+
   // Forget what is stored for this plot's APCRDA record and fetch it again (use when APCRDA has changed its data).
   r.post("/plots/:id/apcrda-refresh", async (req, res) => {
     const id = parseId(req.params.id);

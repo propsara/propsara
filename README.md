@@ -71,6 +71,15 @@ New listings from regular users start as `pending` and appear publicly only afte
 - The data is indicative. The site tells buyers to confirm with APCRDA and a local advocate.
 - Make sure you are allowed to use the service this way before you enable it in production.
 
+## Accounts: email and phone verification
+
+- **Sign-up needs a mobile number.** It is cleaned up and stored as digits with country code (a bare 10-digit number is taken as +91).
+- **Email:** a link is emailed (valid 24 hours, single use, only a hash is stored). Until it is confirmed an account can browse and favourite, but cannot post listings, upload photos or save searches. Admins are exempt. Accounts that existed before this feature stay verified.
+- **Phone, on WhatsApp:** on the Account page the user taps **Verify on WhatsApp**, which opens a chat to your business number with a one-time code. Sending it from their own number proves they control it. If you connect WhatsApp's webhook the number is marked verified automatically; otherwise the admin sees the request under **Admin > Users** and taps **Confirm** after seeing the message in the business inbox.
+- Set `REQUIRE_PHONE_VERIFIED=true` to also require a verified phone before posting (leave it off until WhatsApp verification works).
+
+Settings (API): `APP_URL`, `MAIL_FROM` and either `RESEND_API_KEY` or `SMTP_URL` for email; `WHATSAPP_NUMBER` for phone verification; `WHATSAPP_VERIFY_TOKEN` and `WHATSAPP_APP_SECRET` for the automatic webhook at `/api/whatsapp/webhook`. See `api/.env.example`. In development, with no mail provider set, the verification link is printed in the API log. If email is not configured in production, new users cannot verify, so the admin can mark them verified under **Admin > Users**.
+
 ## Deploy to Vercel
 
 One Vercel project with two services (see `vercel.json`), plus a Neon database. Both are served from one domain: `/api/*` goes to the Express service (`api/`) and everything else to the Vite app (`web/`), so no CORS or API URL setup is needed.
@@ -81,6 +90,8 @@ One Vercel project with two services (see `vercel.json`), plus a Neon database. 
    - `DATABASE_URL`: the Neon connection string
    - `JWT_SECRET`: a long random string (the API refuses to start in production without it)
    - `ADMIN_EMAIL`, `ADMIN_PASSWORD`: the admin account, created/updated on each cold start
+   - `APP_URL` (your site's address), `MAIL_FROM` and `RESEND_API_KEY` (or `SMTP_URL`): needed to send verification emails
+   - `WHATSAPP_NUMBER`: your business WhatsApp number for phone verification (optionally `WHATSAPP_VERIFY_TOKEN` and `WHATSAPP_APP_SECRET`)
    - `VITE_WHATSAPP`, `VITE_PHONE`: your contact numbers (used at build time)
    - `SEED_SAMPLES=true` only if you want the sample listings in production (off by default)
 4. Deploy, then check `https://<your-domain>/api/health`.

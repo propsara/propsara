@@ -6,9 +6,17 @@ import { openDb, migrate, type Db } from "./db.js";
 import { seed } from "./seed.js";
 import { createApp } from "./app.js";
 import type { Config } from "./config.js";
+import type { Mail, Mailer } from "./mail.js";
+
+// Collects the emails the app would send.
+const outbox: Mail[] = [];
+const mailer: Mailer = { name: "test", async send(m) { outbox.push(m); } };
+// Most tests are not about email, so new accounts are verified automatically unless a test turns this off.
+let autoVerify = true;
 
 const cfg: Config = {
-  port: 0, pgliteDir: "", jwtSecret: "test-secret", corsOrigin: "http://localhost", rateLimit: false, seedSamples: true, apcrdaLookup: false, apcrdaBase: "http://localhost:1",
+  port: 0, pgliteDir: "", jwtSecret: "test-secret", corsOrigin: "http://localhost", rateLimit: false, seedSamples: true, apcrdaLookup: false, apcrdaBase: "http://localhost:1", production: false, requirePhoneVerified: false, appUrl: "http://site.test",
+  whatsappNumber: "919000000000", whatsappVerifyToken: "verify-me", whatsappAppSecret: "app-secret",
   adminEmail: "admin@test.local", adminPassword: "admin-pass-123",
 };
 let db: Db, server: Server, base: string;
@@ -17,19 +25,23 @@ before(async () => {
   db = await openDb(undefined, undefined); // in-memory
   await migrate(db);
   await seed(db, cfg);
-  server = createApp(db, cfg).listen(0);
+  server = createApp(db, cfg, { mailer }).listen(0);
   base = `http://localhost:${(server.address() as AddressInfo).port}/api`;
 });
 after(async () => { server.close(); await db.close(); });
 
 async function call(method: string, path: string, body?: unknown, token?: string) {
+  // Sign-up needs a phone number; most tests are not about that, so fill one in.
+  if (path === "/auth/register" && body && typeof body === "object" && !("phone" in body)) body = { ...body, phone: "98765 43210" };
   const res = await fetch(base + path, {
     method,
     headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await res.text();
-  return { status: res.status, body: text ? JSON.parse(text) : null };
+  const out = { status: res.status, body: text ? JSON.parse(text) : null };
+  if (autoVerify && path === "/auth/register" && res.status === 201) await db.query("UPDATE users SET email_verified = true WHERE email = $1", [out.body.user.email]);
+  return out;
 }
 
 const basePlot = { title: "Base plot", village: "Testville", type: "Residential", facing: "East", sizeSqYd: 100, pricePerSqYd: 10000 };
@@ -223,4 +235,237 @@ test("saved searches queue WhatsApp alerts when a matching plot is approved", as
   assert.equal((await call("PATCH", `/admin/alerts/${alerts[0].id}/sent`, undefined, admin)).status, 204);
   assert.equal((await call("GET", "/admin/alerts?sent=true", undefined, admin)).body.some((a: any) => a.id === alerts[0].id), true);
   assert.equal((await call("DELETE", `/saved-searches/${made.body.id}`, undefined, user)).status, 204);
+});
+
+// ---- Email verification and phone numbers ----
+const tokenFrom = (m: Mail) => /token=([0-9a-f]{64})/.exec(m.text)![1];
+const ageTokens = () => db.query("UPDATE email_tokens SET created_at = now() - interval '2 minutes'");
+
+test("email verification: unverified accounts are limited, links are single-use and expire", async () => {
+  autoVerify = false;
+  try {
+    outbox.length = 0;
+    const reg = await call("POST", "/auth/register", { name: "Eli", email: "Eli@Test.local", password: "password123", phone: "+91 98765-43210" });
+    assert.equal(reg.status, 201);
+    assert.equal(reg.body.emailSent, true);
+    assert.equal(reg.body.user.emailVerified, false);
+    assert.equal(reg.body.user.phone, "919876543210");
+    assert.equal(reg.body.user.phoneVerified, false);
+    assert.equal(outbox.length, 1);
+    assert.equal(outbox[0].to, "eli@test.local");
+    assert.match(outbox[0].text, /^.*Hi Eli/s);
+    assert.match(outbox[0].text, /http:\/\/site\.test\/verify-email\?token=[0-9a-f]{64}/);
+    const jwt = reg.body.token;
+    const token1 = tokenFrom(outbox[0]);
+
+    // Unverified: can browse and favourite, but not post or save searches.
+    assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.emailVerified, false);
+    assert.equal((await call("POST", "/plots", plot, jwt)).status, 403);
+    assert.equal((await call("POST", "/saved-searches", { name: "Mine", phone: "9876543210", query: {} }, jwt)).status, 403);
+    assert.equal((await call("PUT", "/favorites/1", undefined, jwt)).status, 204);
+
+    // Bad links and the resend limit.
+    assert.equal((await call("POST", "/auth/verify-email", { token: "x".repeat(64) })).status, 400);
+    assert.equal((await call("POST", "/auth/verify-email", { token: "short" })).status, 400);
+    assert.equal((await call("POST", "/auth/resend-verification")).status, 401);
+    assert.equal((await call("POST", "/auth/resend-verification", undefined, jwt)).status, 429);
+
+    // A new email invalidates the old link.
+    await ageTokens();
+    assert.equal((await call("POST", "/auth/resend-verification", undefined, jwt)).status, 204);
+    assert.equal(outbox.length, 2);
+    assert.equal((await call("POST", "/auth/verify-email", { token: token1 })).status, 400);
+
+    // Expired links do not work.
+    const token2 = tokenFrom(outbox[1]);
+    await db.query("UPDATE email_tokens SET expires_at = now() - interval '1 minute'");
+    assert.equal((await call("POST", "/auth/verify-email", { token: token2 })).status, 400);
+
+    // Fresh link works once.
+    await ageTokens();
+    assert.equal((await call("POST", "/auth/resend-verification", undefined, jwt)).status, 204);
+    const token3 = tokenFrom(outbox[2]);
+    const done = await call("POST", "/auth/verify-email", { token: token3 });
+    assert.equal(done.status, 200);
+    assert.equal(done.body.user.emailVerified, true);
+    assert.equal((await call("POST", "/auth/verify-email", { token: token3 })).status, 400);
+    assert.equal((await db.query("SELECT 1 FROM email_tokens WHERE user_id = $1", [reg.body.user.id])).rows.length, 0, "used links are deleted");
+
+    // Now they can post. Only a hash of the token was ever stored.
+    assert.equal((await call("POST", "/plots", plot, jwt)).status, 201);
+    assert.equal((await call("POST", "/auth/resend-verification", undefined, jwt)).status, 400);
+    assert.equal((await call("POST", "/auth/login", { email: "eli@test.local", password: "password123" })).body.user.emailVerified, true);
+  } finally { autoVerify = true; }
+});
+
+test("sign-up still works when email cannot be sent", async () => {
+  autoVerify = false;
+  try {
+    const failing: Mailer = { name: "broken", async send() { throw new Error("smtp down"); } };
+    const a = createApp(db, cfg, { mailer: failing }).listen(0);
+    const r1 = await fetch(`http://localhost:${(a.address() as AddressInfo).port}/api/auth/register`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Fay", email: "fay@test.local", password: "password123", phone: "9876543210" }),
+    });
+    assert.equal(r1.status, 201);
+    assert.equal((await r1.json()).emailSent, false);
+    a.close();
+
+    const b = createApp(db, { ...cfg, appUrl: undefined }, { mailer }).listen(0);
+    const r2 = await fetch(`http://localhost:${(b.address() as AddressInfo).port}/api/auth/register`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Gus", email: "gus@test.local", password: "password123", phone: "9876543210" }),
+    });
+    assert.equal(r2.status, 201);
+    assert.equal((await r2.json()).emailSent, false, "no APP_URL means no links can be built");
+    b.close();
+  } finally { autoVerify = true; }
+});
+
+test("phone numbers: required at sign-up, cleaned up, editable, and verified by the team", async () => {
+  assert.equal((await call("POST", "/auth/register", { name: "Hal", email: "hal@test.local", password: "password123", phone: "12" })).status, 400);
+  assert.equal((await call("POST", "/auth/register", { name: "Hal", email: "hal@test.local", password: "password123", phone: "" })).status, 400);
+  const reg = await call("POST", "/auth/register", { name: "Hal", email: "hal@test.local", password: "password123", phone: "098765 43210" });
+  assert.equal(reg.status, 201);
+  assert.equal(reg.body.user.phone, "919876543210");
+  const jwt = reg.body.token, id = reg.body.user.id;
+  const admin = (await call("POST", "/auth/login", { email: cfg.adminEmail, password: cfg.adminPassword })).body.token;
+
+  // Only the team can mark a phone verified.
+  assert.equal((await call("PATCH", `/admin/users/${id}/phone-verified`, { verified: true }, jwt)).status, 403);
+  assert.equal((await call("PATCH", `/admin/users/${id}/phone-verified`, { verified: true }, admin)).status, 204);
+  let me = (await call("GET", "/auth/me", undefined, jwt)).body;
+  assert.equal(me.phoneVerified, true);
+
+  // The same number keeps its tick; a different number loses it.
+  assert.equal((await call("PATCH", "/auth/me", { phone: "+91 98765 43210" }, jwt)).body.phoneVerified, true);
+  const changed = (await call("PATCH", "/auth/me", { phone: "9123456789" }, jwt)).body;
+  assert.equal(changed.phone, "919123456789");
+  assert.equal(changed.phoneVerified, false);
+  assert.equal((await call("PATCH", "/auth/me", { phone: "nope" }, jwt)).status, 400);
+
+  // The team sees the numbers.
+  const users = (await call("GET", "/admin/users", undefined, admin)).body;
+  assert.equal(users.find((u: any) => u.id === id).phone, "919123456789");
+  assert.equal((await call("GET", "/admin/users", undefined, jwt)).status, 403);
+  assert.equal((await call("PATCH", `/admin/users/${id}/email-verified`, { verified: false }, admin)).status, 204);
+  assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.emailVerified, false);
+  assert.equal((await call("PATCH", `/admin/users/${id}/email-verified`, { verified: true }, admin)).status, 204);
+
+  // Accounts from before phone numbers were collected must add one before posting.
+  await db.query("UPDATE users SET phone = '' WHERE id = $1", [id]);
+  assert.equal((await call("POST", "/plots", plot, jwt)).status, 400);
+  await call("PATCH", "/auth/me", { phone: "9123456789" }, jwt);
+  assert.equal((await call("POST", "/plots", plot, jwt)).status, 201);
+});
+
+test("accounts that existed before verification was introduced stay verified", async () => {
+  // Rebuild the old users table, add a user, then run the migration as a deployment would.
+  const old = await openDb(undefined, undefined);
+  await old.exec(`CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user', created_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
+  await old.query("INSERT INTO users (email, name, password_hash) VALUES ('old@test.local', 'Old', 'x')");
+  await migrate(old);
+  await migrate(old); // running again must not change anything
+  assert.equal((await old.query("SELECT email_verified FROM users")).rows[0].email_verified, true);
+  await old.query("INSERT INTO users (email, name, password_hash) VALUES ('new@test.local', 'New', 'x')");
+  assert.equal((await old.query("SELECT email_verified FROM users WHERE email = 'new@test.local'")).rows[0].email_verified, false);
+  await old.close();
+});
+
+// ---- Phone verification on WhatsApp ----
+import { createHmac } from "node:crypto";
+
+const sign = (raw: string) => "sha256=" + createHmac("sha256", "app-secret").update(raw).digest("hex");
+async function webhook(messages: { from: string; text: string }[], opts: { signature?: string } = {}) {
+  const raw = JSON.stringify({ entry: [{ changes: [{ value: { messages: messages.map((m) => ({ from: m.from, type: "text", text: { body: m.text } })) } }] }] });
+  const res = await fetch(`${base}/whatsapp/webhook`, {
+    method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": opts.signature ?? sign(raw) }, body: raw,
+  });
+  return res.status;
+}
+
+test("WhatsApp verification: code request, signed webhook, sender must match, manual fallback", async () => {
+  const reg = await call("POST", "/auth/register", { name: "Wes", email: "wes@test.local", password: "password123", phone: "98765 11111" });
+  const jwt = reg.body.token, id = reg.body.user.id;
+  const admin = (await call("POST", "/auth/login", { email: cfg.adminEmail, password: cfg.adminPassword })).body.token;
+  assert.equal((await call("POST", "/auth/phone/whatsapp-code", undefined)).status, 401);
+
+  // Asking for a code gives a link that opens WhatsApp to our business number with the code filled in.
+  const first = await call("POST", "/auth/phone/whatsapp-code", undefined, jwt);
+  assert.equal(first.status, 200);
+  assert.match(first.body.code, /^[A-HJ-NP-Z2-9]{8}$/);
+  assert.ok(first.body.link.startsWith("https://wa.me/919000000000?text="));
+  assert.ok(decodeURIComponent(first.body.link).includes(first.body.code));
+  assert.equal((await call("POST", "/auth/phone/whatsapp-code", undefined, jwt)).body.code, first.body.code, "the same code is reused while it is valid");
+  const code: string = first.body.code;
+
+  // The team sees who is waiting.
+  const pending = (await call("GET", "/admin/phone-verifications", undefined, admin)).body;
+  assert.equal(pending.find((p: any) => p.userId === id).code, code);
+  assert.equal((await call("GET", "/admin/phone-verifications", undefined, jwt)).status, 403);
+
+  // Webhook handshake and signature.
+  assert.equal((await fetch(`${base}/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=12345`)).status, 200);
+  assert.equal(await (await fetch(`${base}/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=12345`)).text(), "12345");
+  assert.equal((await fetch(`${base}/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=1`)).status, 403);
+  assert.equal(await webhook([{ from: "919876511111", text: code }], { signature: "sha256=" + "0".repeat(64) }), 403, "unsigned or badly signed messages are ignored");
+  assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.phoneVerified, false);
+
+  // The code sent from someone else's number proves nothing.
+  assert.equal(await webhook([{ from: "919999999999", text: `Verify my SaraProps phone. Code: ${code}` }]), 200);
+  assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.phoneVerified, false);
+  // A wrong code from the right number proves nothing either.
+  assert.equal(await webhook([{ from: "919876511111", text: "Code: ZZZZZZZZ" }]), 200);
+  assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.phoneVerified, false);
+
+  // The right code from the right number verifies it, even with extra words and lower case.
+  assert.equal(await webhook([{ from: "919876511111", text: `verify my saraprops phone. code: ${code.toLowerCase()} thanks` }]), 200);
+  assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.phoneVerified, true);
+  assert.equal((await db.query("SELECT 1 FROM phone_verifications WHERE user_id = $1", [id])).rows.length, 0, "a used code is deleted");
+  assert.equal((await call("POST", "/auth/phone/whatsapp-code", undefined, jwt)).status, 400, "already verified");
+  assert.equal((await call("GET", "/admin/phone-verifications", undefined, admin)).body.some((p: any) => p.userId === id), false);
+
+  // Changing the number removes the tick and any pending code.
+  await call("PATCH", "/auth/me", { phone: "9811122233" }, jwt);
+  assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.phoneVerified, false);
+  const second = await call("POST", "/auth/phone/whatsapp-code", undefined, jwt);
+  assert.notEqual(second.body.code, code);
+  await call("PATCH", "/auth/me", { phone: "9811122244" }, jwt);
+  assert.equal((await db.query("SELECT 1 FROM phone_verifications WHERE user_id = $1", [id])).rows.length, 0, "pending code for the old number is dropped");
+
+  // Expired codes are ignored.
+  const third = await call("POST", "/auth/phone/whatsapp-code", undefined, jwt);
+  await db.query("UPDATE phone_verifications SET expires_at = now() - interval '1 minute' WHERE user_id = $1", [id]);
+  assert.equal(await webhook([{ from: "919811122244", text: third.body.code }]), 200);
+  assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.phoneVerified, false);
+
+  // Manual fallback: the team confirms after seeing the message in the business inbox.
+  const fourth = await call("POST", "/auth/phone/whatsapp-code", undefined, jwt);
+  assert.ok(fourth.body.code);
+  assert.equal((await call("PATCH", `/admin/users/${id}/phone-verified`, { verified: true }, admin)).status, 204);
+  assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.phoneVerified, true);
+  assert.equal((await db.query("SELECT 1 FROM phone_verifications WHERE user_id = $1", [id])).rows.length, 0);
+});
+
+test("WhatsApp verification is off until a business number is set, and can gate posting", async () => {
+  // No business number: asking for a code explains that the team will verify instead.
+  const plain = createApp(db, { ...cfg, whatsappNumber: undefined, whatsappAppSecret: undefined, whatsappVerifyToken: undefined }, { mailer }).listen(0);
+  const pb = `http://localhost:${(plain.address() as AddressInfo).port}/api`;
+  const reg = await call("POST", "/auth/register", { name: "Ivy", email: "ivy@test.local", password: "password123", phone: "9876522222" });
+  const jwt = reg.body.token;
+  assert.equal((await fetch(`${pb}/auth/phone/whatsapp-code`, { method: "POST", headers: { authorization: `Bearer ${jwt}` } })).status, 503);
+  assert.equal((await fetch(`${pb}/whatsapp/webhook`, { method: "POST", body: "{}" })).status, 404, "webhook is off without an app secret");
+  plain.close();
+
+  // With REQUIRE_PHONE_VERIFIED on, posting needs a verified phone (admins are exempt).
+  const strict = createApp(db, { ...cfg, requirePhoneVerified: true }, { mailer }).listen(0);
+  const sb = `http://localhost:${(strict.address() as AddressInfo).port}/api`;
+  const post = (token: string) => fetch(`${sb}/plots`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify(plot) });
+  assert.equal((await post(jwt)).status, 403);
+  await db.query("UPDATE users SET phone_verified = true WHERE email = 'ivy@test.local'");
+  assert.equal((await post(jwt)).status, 201);
+  const admin = (await call("POST", "/auth/login", { email: cfg.adminEmail, password: cfg.adminPassword })).body.token;
+  assert.equal((await post(admin)).status, 201);
+  strict.close();
 });

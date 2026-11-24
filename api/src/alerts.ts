@@ -1,21 +1,9 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { Db } from "./db.js";
-import { HttpError, parseId, requireAdmin, requireAuth } from "./http.js";
+import { HttpError, parseId, requireAdmin, requireAuth, requireVerified } from "./http.js";
 import { buildWhere, filterQuery, type Filters } from "./filters.js";
-
-/** Digits only, with country code. A bare 10-digit number is assumed to be Indian (+91). */
-export function normalizePhone(s: string): string | null {
-  const d = s.replace(/\D/g, "");
-  const n = d.length === 10 ? "91" + d : d.length === 11 && d.startsWith("0") ? "91" + d.slice(1) : d;
-  return /^\d{11,15}$/.test(n) ? n : null;
-}
-
-const phone = z.string().transform((s, ctx) => {
-  const n = normalizePhone(s);
-  if (!n) { ctx.addIssue({ code: "custom", message: "Enter a valid WhatsApp number" }); return z.NEVER; }
-  return n;
-});
+import { phoneField as phone } from "./phone.js";
 
 const savedInput = z.object({ name: z.string().trim().min(2).max(80), phone, query: filterQuery });
 const MAX_SAVED_PER_USER = 10;
@@ -54,7 +42,7 @@ export function savedSearchRouter(db: Db) {
     res.json(out);
   });
 
-  r.post("/", async (req, res) => {
+  r.post("/", requireVerified(db), async (req, res) => {
     const d = savedInput.parse(req.body);
     const n = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM saved_searches WHERE user_id = $1", [req.user!.id])).rows[0].n;
     if (n >= MAX_SAVED_PER_USER) throw new HttpError(400, `You can save up to ${MAX_SAVED_PER_USER} searches`);

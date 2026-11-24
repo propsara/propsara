@@ -2,13 +2,15 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, errorText, useGet } from "../api";
 import { Loading } from "../components/bits";
-import { inr, type Plot, type Status } from "../types";
+import { fmtPhone, inr, type Plot, type Status } from "../types";
 
 interface Stats { pending: number; approved: number; users: number; enquiries: number; requirements: number; alerts: number; apcrdaPictures: number; apcrdaMegabytes: number }
 interface AlertRow { id: number; searchName: string; phone: string; userName: string; plot: { id: number; title: string; village: string; sizeSqYd: number; totalPrice: number } }
 interface Enquiry { id: number; plotId: number | null; plotTitle: string | null; name: string; phone: string; message: string; createdAt: string }
 interface Req { id: number; name: string; phone: string; email: string; requirement: string; budgetMax: number | null; createdAt: string }
-type Tab = "pending" | "approved" | "rejected" | "enquiries" | "requirements" | "alerts";
+type Tab = "pending" | "approved" | "rejected" | "enquiries" | "requirements" | "alerts" | "users";
+interface AdminUser { id: number; name: string; email: string; role: string; emailVerified: boolean; phone: string; phoneVerified: boolean; createdAt: string }
+interface WaPending { userId: number; name: string; phone: string; code: string; requestedAt: string }
 
 const date = (s: string) => new Date(s).toLocaleString();
 
@@ -21,12 +23,18 @@ export default function Admin() {
   const enquiries = useGet<Enquiry[]>(tab === "enquiries" ? "/admin/enquiries" : null);
   const reqs = useGet<Req[]>(tab === "requirements" ? "/admin/requirements" : null);
   const alerts = useGet<AlertRow[]>(tab === "alerts" ? "/admin/alerts" : null);
+  const users = useGet<AdminUser[]>(tab === "users" ? "/admin/users" : null);
+  const waPending = useGet<WaPending[]>(tab === "users" ? "/admin/phone-verifications" : null);
 
   async function setStatus(p: Plot, status: Status) {
     try { await api("PATCH", `/admin/plots/${p.id}/status`, { status }); plots.reload(); stats.reload(); }
     catch (x) { setErr(errorText(x)); }
   }
 
+  async function setUserFlag(id: number, what: "email-verified" | "phone-verified", verified: boolean) {
+    try { await api("PATCH", `/admin/users/${id}/${what}`, { verified }); users.reload(); waPending.reload(); }
+    catch (x) { setErr(errorText(x)); }
+  }
   async function markSent(a: AlertRow) {
     try { await api("PATCH", `/admin/alerts/${a.id}/sent`); alerts.reload(); stats.reload(); } catch (x) { setErr(errorText(x)); }
   }
@@ -34,7 +42,7 @@ export default function Admin() {
     `Hi ${a.userName}, a new plot matching your "${a.searchName}" search is on SaraProps: ${a.plot.title}, ${a.plot.village} (${a.plot.sizeSqYd} sq.yd, ${inr(a.plot.totalPrice)}). ${window.location.origin}/plots/${a.plot.id}`;
 
   const tabs: [Tab, string][] = [["pending", `Pending (${stats.data?.pending ?? "…"})`], ["approved", `Approved (${stats.data?.approved ?? "…"})`],
-    ["rejected", "Rejected"], ["enquiries", `Enquiries (${stats.data?.enquiries ?? "…"})`], ["requirements", `Requirements (${stats.data?.requirements ?? "…"})`], ["alerts", `WhatsApp alerts (${stats.data?.alerts ?? "…"})`]];
+    ["rejected", "Rejected"], ["enquiries", `Enquiries (${stats.data?.enquiries ?? "…"})`], ["requirements", `Requirements (${stats.data?.requirements ?? "…"})`], ["alerts", `WhatsApp alerts (${stats.data?.alerts ?? "…"})`], ["users", "Users"]];
 
   return (
     <section><div className="wrap">
@@ -69,6 +77,32 @@ export default function Admin() {
               <td style={{ whiteSpace: "nowrap" }}>
                 <a className="btn wa sm" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${a.phone}?text=${encodeURIComponent(waText(a))}`}>Send on WhatsApp</a>{" "}
                 <button className="btn alt sm" onClick={() => markSent(a)}>Mark sent</button></td></tr>))}</tbody></table></>))}
+
+      {tab === "users" && (<>
+        {waPending.data && waPending.data.length > 0 && (
+          <div className="panel" style={{ marginBottom: 16 }}>
+            <h3>Waiting for WhatsApp verification</h3>
+            <p className="muted">If you receive a WhatsApp message from the number with the code, tap "Confirm". If the webhook is connected this happens automatically.</p>
+            <table><thead><tr><th>Person</th><th>Number</th><th>Code to look for</th><th /></tr></thead>
+              <tbody>{waPending.data.map((w) => (
+                <tr key={w.userId}><td>{w.name}</td><td>{fmtPhone(w.phone)}</td><td><b>{w.code}</b></td>
+                  <td style={{ whiteSpace: "nowrap" }}>
+                    <a className="btn wa sm" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${w.phone}`}>Open chat</a>{" "}
+                    <button className="btn sm" onClick={() => setUserFlag(w.userId, "phone-verified", true)}>Confirm</button></td></tr>))}</tbody></table>
+          </div>)}
+        {!users.data ? <Loading error={users.error} /> : (
+          <table><thead><tr><th>Person</th><th>Email</th><th>Mobile</th><th>Joined</th></tr></thead>
+            <tbody>{users.data.map((u) => (
+              <tr key={u.id}>
+                <td>{u.name}{u.role === "admin" && <span className="pill" style={{ marginLeft: 6 }}>admin</span>}</td>
+                <td><a href={`mailto:${u.email}`}>{u.email}</a><div>
+                  <span className={"pill " + (u.emailVerified ? "approved" : "pending")}>{u.emailVerified ? "verified" : "not verified"}</span>
+                  {u.role !== "admin" && <> <button className="link" onClick={() => setUserFlag(u.id, "email-verified", !u.emailVerified)}>{u.emailVerified ? "undo" : "mark verified"}</button></>}</div></td>
+                <td>{u.phone ? (<><a href={`tel:+${u.phone}`}>{fmtPhone(u.phone)}</a> · <a href={`https://wa.me/${u.phone}`} target="_blank" rel="noopener noreferrer">WhatsApp</a><div>
+                  <span className={"pill " + (u.phoneVerified ? "approved" : "pending")}>{u.phoneVerified ? "verified" : "not verified"}</span>
+                  {u.role !== "admin" && <> <button className="link" onClick={() => setUserFlag(u.id, "phone-verified", !u.phoneVerified)}>{u.phoneVerified ? "undo" : "mark verified"}</button></>}</div></>) : <span className="muted">none</span>}</td>
+                <td>{date(u.createdAt)}</td></tr>))}</tbody></table>)}
+      </>)}
 
       {tab === "requirements" && (!reqs.data ? <Loading error={reqs.error} /> : reqs.data.length === 0 ? <p className="muted">No buyer requirements yet.</p> : (
         <table><thead><tr><th>When</th><th>Name</th><th>Contact</th><th>Budget</th><th>Requirement</th></tr></thead>

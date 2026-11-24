@@ -2,7 +2,7 @@ import { Router } from "express";
 import express from "express";
 import { z } from "zod";
 import type { Db } from "./db.js";
-import { HttpError, parseId, requireAuth } from "./http.js";
+import { HttpError, parseId, requireAuth, requireVerified } from "./http.js";
 import { queueAlerts } from "./alerts.js";
 import { warmApcrda } from "./apcrda.js";
 import type { Config } from "./config.js";
@@ -177,9 +177,13 @@ export function plotsRouter(db: Db, cfg: Config) {
     res.json({ plot: toPlot(rows[0]), village: await villageStats(rows[0].village), nearby: await nearby(rows[0]) });
   });
 
-  r.post("/plots", requireAuth, async (req, res) => {
+  r.post("/plots", requireAuth, requireVerified(db, cfg.requirePhoneVerified), async (req, res) => {
     const d = plotInput.parse(req.body);
     const admin = req.user!.role === "admin";
+    if (!admin) {
+      const u = (await db.query("SELECT phone FROM users WHERE id = $1", [req.user!.id])).rows[0];
+      if (!u?.phone) throw new HttpError(400, "Add your phone number to your account first, so buyers and our team can reach you.");
+    }
     const { rows } = await db.query(
       `INSERT INTO plots (owner_id, plot_code, title, village, type, facing, size_sq_yd, price_per_sq_yd, landmark, lat, lng, description,
          status, approved_at, approval_authority, approval_number, docs)
@@ -193,7 +197,7 @@ export function plotsRouter(db: Db, cfg: Config) {
     res.status(201).json(toPlot(rows[0]));
   });
 
-  r.put("/plots/:id", requireAuth, async (req, res) => {
+  r.put("/plots/:id", requireAuth, requireVerified(db, cfg.requirePhoneVerified), async (req, res) => {
     const id = parseId(req.params.id);
     const d = plotInput.parse(req.body);
     await ownedPlot(req, id);
@@ -232,7 +236,7 @@ export function plotsRouter(db: Db, cfg: Config) {
     res.send(Buffer.from(row.data));
   });
 
-  r.post("/plots/:id/photos", requireAuth,
+  r.post("/plots/:id/photos", requireAuth, requireVerified(db, cfg.requirePhoneVerified),
     express.raw({ type: ["image/jpeg", "image/png", "image/webp"], limit: "3mb" }),
     async (req, res) => {
       const id = parseId(req.params.id);

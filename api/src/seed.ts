@@ -17,8 +17,8 @@ export async function seed(db: Db, cfg: Config): Promise<void> {
   if (cfg.adminEmail && cfg.adminPassword) {
     const hash = await bcrypt.hash(cfg.adminPassword, 10);
     await db.query(
-      `INSERT INTO users (email, name, password_hash, role) VALUES ($1, 'Admin', $2, 'admin')
-       ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, role = 'admin'`,
+      `INSERT INTO users (email, name, password_hash, role, email_verified) VALUES ($1, 'Admin', $2, 'admin', true)
+       ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, role = 'admin', email_verified = true`,
       [cfg.adminEmail.toLowerCase(), hash],
     );
   }

@@ -10,12 +10,15 @@ import { plotsRouter } from "./plots.js";
 import { adminRouter, leadsRouter } from "./leads.js";
 import { alertsAdminRouter, savedSearchRouter } from "./alerts.js";
 import { apcrdaRouter } from "./apcrda.js";
+import { whatsappWebhook } from "./whatsapp.js";
+import { createMailer, type Mailer } from "./mail.js";
 
-export function createApp(db: Db, cfg: Config) {
+export function createApp(db: Db, cfg: Config, deps: { mailer?: Mailer } = {}) {
   const app = express();
   app.set("trust proxy", 1); // behind Vercel/Vite proxy: needed for correct client IPs in rate limiting
   app.use(helmet());
   app.use(cors({ origin: cfg.corsOrigin.split(","), credentials: false }));
+  app.use("/api/whatsapp/webhook", whatsappWebhook(db, cfg)); // needs the raw body, so it comes before the JSON parser
   app.use(express.json({ limit: "100kb" }));
   app.use(authMiddleware(cfg.jwtSecret));
 
@@ -24,7 +27,7 @@ export function createApp(db: Db, cfg: Config) {
   const authLimiter = cfg.rateLimit
     ? rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false })
     : (_q: any, _s: any, n: () => void) => n();
-  app.use("/api/auth", authLimiter, authRouter(db, cfg));
+  app.use("/api/auth", authLimiter, authRouter(db, cfg, deps.mailer ?? createMailer(cfg)));
   app.use("/api", plotsRouter(db, cfg));
   app.use("/api", leadsRouter(db, cfg));
   app.use("/api/apcrda", apcrdaRouter(db, cfg));

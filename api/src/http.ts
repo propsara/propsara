@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import jwt from "jsonwebtoken";
 import { ZodError } from "zod";
+import type { Db } from "./db.js";
 
 export class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -56,4 +57,17 @@ export const parseId = (v: string | string[] | undefined): number => {
   const n = Number(v);
   if (!Number.isInteger(n) || n < 1) throw new HttpError(400, "Invalid id");
   return n;
+};
+
+/** Blocks actions that need a confirmed email address (posting, saving searches). Admins are exempt. */
+export const requireVerified = (db: Db, alsoPhone = false) => async (req: Request, _res: Response, next: NextFunction) => {
+  const u = (await db.query("SELECT email_verified, phone_verified, role FROM users WHERE id = $1", [req.user!.id])).rows[0];
+  if (!u) return next(new HttpError(401, "Account no longer exists"));
+  if (u.role !== "admin" && !u.email_verified) {
+    return next(new HttpError(403, "Verify your email address first. Check your inbox for the link, or ask for a new one."));
+  }
+  if (u.role !== "admin" && alsoPhone && !u.phone_verified) {
+    return next(new HttpError(403, "Verify your phone number first. We will text you a code from your account page."));
+  }
+  next();
 };

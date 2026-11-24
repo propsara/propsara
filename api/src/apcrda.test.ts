@@ -26,7 +26,7 @@ let upstream: Server, upstreamHits = 0, exportHits = 0, contextHits = 0, plotQue
 let app: Server, base: string, db: Db;
 const cfg: Config = {
   port: 0, pgliteDir: "", jwtSecret: "t", corsOrigin: "http://localhost", rateLimit: false, seedSamples: false,
-  apcrdaLookup: true, apcrdaBase: "", adminEmail: "admin@test.local", adminPassword: "admin-pass-123",
+  apcrdaLookup: true, apcrdaBase: "", production: false, requirePhoneVerified: false, appUrl: "http://site.test", adminEmail: "admin@test.local", adminPassword: "admin-pass-123",
 };
 
 before(async () => {
@@ -237,7 +237,8 @@ test("approving a listing fetches its APCRDA details and pictures ahead of time"
 
   // A user's listing stays pending (nothing fetched) until an admin approves it.
   await x.d.query("DELETE FROM apcrda_snapshots"); await x.d.query("DELETE FROM apcrda_cache");
-  const user = (await x.call("POST", "/auth/register", { name: "Uma", email: "uma@test.local", password: "password123" })).body.token;
+  const user = (await x.call("POST", "/auth/register", { name: "Uma", email: "uma@test.local", password: "password123", phone: "9876543210" })).body.token;
+  await x.d.query("UPDATE users SET email_verified = true WHERE email = $1", ["uma@test.local"]);
   const mine = (await x.call("POST", "/plots", { ...plotBody, title: "Pending plot" }, user)).body;
   assert.equal(exportHits, exp0 + 3);
   await x.call("PATCH", `/admin/plots/${mine.id}/status`, { status: "approved" }, admin);

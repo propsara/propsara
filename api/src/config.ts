@@ -26,6 +26,19 @@ export interface Config {
   /** Plot-code lookup against APCRDA's public GIS service. Off unless explicitly enabled. */
   apcrdaLookup: boolean;
   apcrdaBase: string;
+  production: boolean;
+  /** Public address of the website, used in links inside emails. */
+  appUrl?: string;
+  mailFrom?: string;
+  resendApiKey?: string;
+  smtpUrl?: string;
+  /** The business WhatsApp number (digits with country code). Phone verification messages are sent to it. */
+  whatsappNumber?: string;
+  /** Optional: connect WhatsApp's webhook so verification is automatic instead of confirmed by the team. */
+  whatsappVerifyToken?: string;
+  whatsappAppSecret?: string;
+  /** When true, posting listings also needs a phone number verified on WhatsApp (or confirmed by our team). */
+  requirePhoneVerified: boolean;
 }
 
 export function loadConfig(): Config {
@@ -42,6 +55,15 @@ export function loadConfig(): Config {
     // Sample listings are for local development; opt in explicitly in production.
     apcrdaLookup: process.env.APCRDA_LOOKUP === "true",
     apcrdaBase: process.env.APCRDA_BASE || "https://gis.apcrda.org/server/rest/services/APCRDAGIS/ONLINEGISMAP/MapServer/7",
+    production: prod,
+    appUrl: (process.env.APP_URL || (prod ? "" : "http://localhost:5173")).replace(/\/$/, "") || undefined,
+    mailFrom: process.env.MAIL_FROM || undefined,
+    resendApiKey: process.env.RESEND_API_KEY || undefined,
+    smtpUrl: process.env.SMTP_URL || undefined,
+    whatsappNumber: (process.env.WHATSAPP_NUMBER || "").replace(/\D/g, "") || undefined,
+    whatsappVerifyToken: process.env.WHATSAPP_VERIFY_TOKEN || undefined,
+    whatsappAppSecret: process.env.WHATSAPP_APP_SECRET || undefined,
+    requirePhoneVerified: process.env.REQUIRE_PHONE_VERIFIED === "true",
     seedSamples: process.env.SEED_SAMPLES ? process.env.SEED_SAMPLES === "true" : !prod,
   };
 }

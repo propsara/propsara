@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "../auth";
 import { api, errorText, useGet } from "../api";
 import { Loading } from "../components/bits";
 import { PhotoManager, PhotoPicker, uploadAll } from "../components/photos";
@@ -131,6 +132,19 @@ function PlotForm({ initial, onSave, label, withPhotos }: {
 
 export function PostProperty() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const needs = user && user.role !== "admin"
+    ? !user.emailVerified ? "Please verify your email address before posting. We sent you a link."
+      : !user.phone ? "Add your mobile number before posting, so buyers and our team can reach you." : "" : "";
+  if (needs) {
+    return (
+      <section><div className="wrap"><div className="narrow">
+        <h1>Post property</h1>
+        <div className="alert">{needs}</div>
+        <p style={{ marginTop: 16 }}><Link className="btn" to="/account">Go to your account</Link></p>
+      </div></div></section>
+    );
+  }
   return (
     <section><div className="wrap"><div className="narrow">
       <h1>Post property</h1>

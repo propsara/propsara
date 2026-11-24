@@ -18,9 +18,13 @@ function AuthForm({ mode }: { mode: "login" | "register" }) {
     const g = (k: string) => String(fd.get(k) ?? "");
     setBusy(true); setErr("");
     try {
-      if (mode === "login") await login(g("email"), g("password"));
-      else await register(g("name"), g("email"), g("password"));
-      navigate(from, { replace: true });
+      if (mode === "login") {
+        await login(g("email"), g("password"));
+        navigate(from, { replace: true });
+      } else {
+        const { emailSent } = await register(g("name"), g("email"), g("password"), g("phone"));
+        navigate("/account", { replace: true, state: { welcome: true, emailSent, from } });
+      }
     } catch (x) { setErr(errorText(x)); setBusy(false); }
   }
 
@@ -42,6 +46,8 @@ function AuthForm({ mode }: { mode: "login" | "register" }) {
         <p className="muted">{isLogin ? "Enter your details to continue." : "It takes less than a minute."}</p>
         <form className="stack" onSubmit={submit}>
           {!isLogin && <div><label htmlFor="a-name">Name</label><input id="a-name" name="name" required minLength={2} autoComplete="name" /></div>}
+          {!isLogin && <div><label htmlFor="a-phone">Mobile number (we verify it on WhatsApp)</label>
+            <input id="a-phone" name="phone" type="tel" required inputMode="tel" autoComplete="tel" placeholder="98765 43210" /></div>}
           <div><label htmlFor="a-email">Email</label><input id="a-email" name="email" type="email" required autoComplete="email" /></div>
           <div><label htmlFor="a-pass">Password{isLogin ? "" : " (min 8 characters)"}</label>
             <input id="a-pass" name="password" type="password" required minLength={isLogin ? 1 : 8} autoComplete={isLogin ? "current-password" : "new-password"} /></div>
