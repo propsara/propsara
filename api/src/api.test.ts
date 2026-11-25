@@ -881,10 +881,10 @@ test("an enquiry about a plot goes to the dealer or owner who posted it", async 
   assert.equal((await call("PATCH", `/my/enquiries/${enqId}`, { status: "bogus" }, seller.body.token)).status, 400);
   assert.equal((await call("GET", "/my/enquiries", undefined, seller.body.token)).body[0].status, "visit");
 
-  // A seller's number is hidden from signed-out visitors, shown to signed-in ones.
+  // A seller's number is shown to everyone, signed in or not.
   await db.query("UPDATE users SET phone_verified = true WHERE id = $1", [seller.body.user.id]);
   const anon = (await call("GET", `/plots/${sellerPlot.id}`)).body.contact;
-  assert.equal(anon.phone, null); assert.match(anon.phoneHint, /\u2022/);
+  assert.equal(anon.phone, seller.body.user.phone);
   assert.equal((await call("GET", `/plots/${sellerPlot.id}`, undefined, noMail.body.token)).body.contact.phone, seller.body.user.phone);
 
   // The seller's public page: live plots only, no contact details.
@@ -904,14 +904,6 @@ test("an enquiry about a plot goes to the dealer or owner who posted it", async 
   assert.ok((await call("POST", `/plots/${sellerPlot.id}/bump`, {}, seller.body.token)).body.bumpedAt);
   assert.equal((await call("POST", `/plots/${sellerPlot.id}/bump`, {}, seller.body.token)).status, 429, "only once a week");
   assert.equal(typeof (await call("GET", "/meta")).body.sellers, "number");
-  // Seller numbers are metered per account: past the daily quota the number stays hidden.
-  const capped = createApp(db, { ...cfg, contactViewsPerDay: 1 }, { mailer });
-  const sv = await new Promise<import("node:http").Server>((ok) => { const x = capped.listen(0, () => ok(x)); });
-  const cbase = `http://127.0.0.1:${(sv.address() as any).port}/api`;
-  const get = async (id: number) => (await (await fetch(`${cbase}/plots/${id}`, { headers: { authorization: `Bearer ${noMail.body.token}` } })).json()) as any;
-  assert.equal((await get(sellerPlot.id)).contact.phone, seller.body.user.phone, "the first number is shown");
-  const other = (await call("GET", "/plots?limit=20")).body.items.find((x: any) => x.ownerId && x.ownerId !== seller.body.user.id && x.ownerId !== noMail.body.user.id);
-  try { if (other) { const r = await get(other.id); if (r.contact) assert.equal(r.contact.limited, true, "the second one is over the quota"); } } finally { sv.close(); sv.closeAllConnections(); }
   // Bots are turned away, and a deep page number is refused.
   const botApp = createApp(db, { ...cfg, rateLimit: true }, { mailer });
   const bs = await new Promise<import("node:http").Server>((ok) => { const x = botApp.listen(0, () => ok(x)); });

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, apiUrl, errorText, photoUrl, useApcrdaEnabled, useGet } from "../api";
 import ApcrdaFacts from "../components/ApcrdaFacts";
 import Snapshot from "../components/Snapshot";
@@ -147,6 +147,11 @@ export default function PlotDetail() {
   const official = useGet<ApcrdaResult>(apcrdaStatus.data?.enabled && p?.plotCode ? `/apcrda/${encodeURIComponent(p.plotCode)}` : null);
   const near = useGet<(Plot & { distanceKm: number })[]>(p?.status === "approved" ? `/plots/${id}/nearby` : null);
 
+  // Call / WhatsApp on a card land here, on the seller's contact box.
+  const { hash } = useLocation();
+  const loaded = !!p;
+  useEffect(() => { if (loaded && hash === "#contact") document.getElementById("contact")?.scrollIntoView({ block: "center" }); }, [loaded, hash]);
+
   if (!p) return <div className="wrap" style={{ padding: 32 }}><Loading error={error} /></div>;
   const code = p.plotCode || `#${p.id}`;
   const costQs = `price=${Math.round(p.totalPrice)}`;
@@ -257,34 +262,25 @@ export default function PlotDetail() {
           </div>
 
           <aside className="dside">
-            {!sold && <div className="dcard">
+            {!sold && <div className="dcard" id="contact">
               {(() => {
                 const c = p.contact;
                 const name = c ? c.name : SITE.seller;
                 const phone = c?.phone ? `+${c.phone}` : SITE.phone;
                 const wa = c?.phone ? `https://wa.me/${c.phone}?text=${encodeURIComponent(`Hi ${c.name}, I'm interested in your plot ${code} (${p.title}, ${p.village}) on SaraProps.`)}` : waLink(`Hi SaraProps, I'm interested in plot ${code} (${p.title}, ${p.village}).`);
-                const hidden = !!c && !c.phone; // a seller's number is only shown to signed-in people
                 return (<>
                   <div className="contact-who">
                     <span className="ci"><Icon name="user" size={20} /></span>
                     <div>
                       <b>{c ? <Link to={`/sellers/${c.id}`}>{name}</Link> : name}</b>
                       <div className="muted">
-                        {c ? <>{ACCOUNT_LABEL[c.accountType]} · <span className="ok-text"><T>✔ Verified phone</T></span></> : <>Seller · <a href={`mailto:${SITE.email}`}>{SITE.email}</a></>}
+                        {c ? <>{ACCOUNT_LABEL[c.accountType]}{c.phoneVerified && <> · <span className="ok-text"><T>✔ Verified phone</T></span></>}</> : <>Seller · <a href={`mailto:${SITE.email}`}>{SITE.email}</a></>}
                       </div>
                     </div>
                   </div>
-                  {hidden ? (<>
-                    <p className="muted" style={{ margin: "0 0 10px" }}>{c!.phoneHint}</p>
-                    {c!.limited
-                      ? <div className="alert" role="status"><T>You have viewed the daily limit of seller numbers. Try again tomorrow, or send a message from the Contact page.</T></div>
-                      : <><Link className="btn lg" style={{ width: "100%" }} to="/login" state={{ from: `/plots/${p.id}` }}><T>Sign in to view number</T></Link>
-                        <p className="muted tiny" style={{ margin: "8px 0 0" }}><T>We hide numbers from signed-out visitors to protect sellers from spam.</T></p></>}
-                  </>) : (<>
                     <a className="btn wa lg" style={{ width: "100%" }} target="_blank" rel="noopener noreferrer" href={wa}><Icon name="whatsapp" size={18} /> Chat on WhatsApp</a>
                     <a className="btn alt lg" style={{ width: "100%", marginTop: 10 }} href={`tel:${phone}`}><Icon name="phone" size={18} /> Call {c?.phone ? fmtPhone(c.phone) : "now"}</a>
                     {c?.phone && live && user?.phone && user.id !== p.ownerId && user.role !== "admin" && <QuickNote plotId={p.id} name={user.name} phone={user.phone} />}
-                  </>)}
                 </>);
               })()}
             </div>}

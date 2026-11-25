@@ -22,8 +22,6 @@ export interface Config {
   adminEmail?: string;
   adminPassword?: string;
   rateLimit: boolean;
-  /** Different sellers' numbers one account may view per day (default 30). */
-  contactViewsPerDay?: number;
   seedSamples: boolean;
   /** Plot-code lookup against APCRDA's public GIS service. Off unless explicitly enabled. */
   apcrdaLookup: boolean;

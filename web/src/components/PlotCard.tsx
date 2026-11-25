@@ -1,11 +1,11 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useState } from "react";
-import { apiUrl, photoUrl, useApcrdaEnabled } from "../api";
+import { api, apiUrl, errorText, photoUrl, useApcrdaEnabled } from "../api";
+import { SITE, waLink } from "../config";
 import PlotArt from "./PlotArt";
 import { isVerified } from "./Trust";
 import { DropTag, FairChip } from "./Pricing";
 import { useCompare } from "../compare";
-import { SITE, waLink } from "../config";
 import { ShareButton } from "./Share";
 import EnquiryModal from "./EnquiryModal";
 import Icon from "./Icon";
@@ -19,6 +19,8 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
   const apcrdaOn = useApcrdaEnabled();
   const [planFailed, setPlanFailed] = useState(false);
   const [enquiring, setEnquiring] = useState(false);
+  const [reachMsg, setReachMsg] = useState("");
+  const [reaching, setReaching] = useState(false);
   // A private plot number is never in the page, so its picture comes by listing number and is only the wide view.
   const plan = apcrdaOn && !planFailed
     ? (p.plotCodeHidden ? apiUrl(`/api/apcrda/plot/${p.id}/snapshot?zoom=far`)
@@ -29,8 +31,27 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
   const shareText = `${p.title} in ${p.village}: ${inr(p.totalPrice)} (₹${p.pricePerSqYd.toLocaleString("en-IN")}/sq.yd, ${p.sizeSqYd} sq.yd, ${p.facing} facing) on SaraProps`;
   const thumb = plan ? (<><img className="cover" src={plan} alt="" loading="lazy" onError={() => setPlanFailed(true)} /><span className="ring" aria-hidden="true" /></>)
     : p.coverPhotoId ? <img className="cover" src={photoUrl(p.coverPhotoId)} alt="" loading="lazy" /> : <PlotArt id={p.id} />;
-  const waMsgLink = waLink(`Hi SaraProps, I'm interested in plot ${p.plotCode || "#" + p.id} (${p.title}, ${p.village}).`);
-  const waMsg = `Hi SaraProps, I'm interested in plot ${p.plotCode || "#" + p.id} (${p.title}, ${p.village}).`;
+
+  // Call or WhatsApp the dealer or owner straight from the card. The number is not in the search list: it is fetched on the tap
+  // (and, for a signed-in buyer, the seller gets the lead).
+  async function reach(how: "call" | "wa") {
+    if (reaching) return;
+    setReaching(true); setReachMsg("");
+    // WhatsApp opens in a new tab, which browsers only allow straight after a tap, so the tab is opened first and pointed at the chat once the number is known.
+    const tab = how === "wa" ? window.open("about:blank", "_blank") : null;
+    try {
+      const d = await api<Plot>("GET", `/plots/${p.id}`);
+      const c = d.contact;
+      const digits = c?.phone ?? "";
+      const msg = `Hi${c ? " " + c.name : " SaraProps"}, I'm interested in plot ${p.plotCode || "#" + p.id} (${p.title}, ${p.village}) on SaraProps.`;
+      if (how === "call") window.location.href = `tel:${digits ? "+" + digits : SITE.phone}`;
+      else {
+        const href = digits ? `https://wa.me/${digits}?text=${encodeURIComponent(msg)}` : waLink(msg);
+        if (tab) tab.location.href = href; else window.open(href, "_blank", "noopener");
+      }
+    } catch (x) { tab?.close(); setReachMsg(errorText(x)); }
+    finally { setReaching(false); }
+  }
 
   // A click anywhere on the card opens the plot. Links, buttons and the Compare tick keep doing their own job,
   // and selecting text or Ctrl/Cmd-click (new tab) is left alone. The title is still a real link for keyboards and screen readers.
@@ -67,11 +88,12 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
         <div className="rfoot">
           <label className="cmp"><input type="checkbox" checked={cmp.has(p.id)} disabled={!cmp.has(p.id) && cmp.full} onChange={() => cmp.toggle(p.id)} /> Compare</label>
           <div className="rbtns">
-            <a className="btn alt sm" href={`tel:${SITE.phone}`} aria-label={`Call about ${p.title}`}><Icon name="phone" size={15} /> Call</a>
-            <a className="btn wa sm" target="_blank" rel="noopener noreferrer" href={waLink(waMsg)} aria-label={`WhatsApp about ${p.title}`}><Icon name="whatsapp" size={15} /> WhatsApp</a>
+            <button type="button" className="btn alt sm icon" disabled={reaching} onClick={() => void reach("call")} aria-label={`Call the seller about ${p.title}`} title="Call the seller"><Icon name="phone" size={18} /></button>
+            <button type="button" className="btn alt sm icon" disabled={reaching} onClick={() => void reach("wa")} aria-label={`WhatsApp the seller about ${p.title}`} title="WhatsApp the seller"><Icon name="whatsapp" size={18} /></button>
             <ShareButton title={p.title} text={shareText} path={`/plots/${p.id}`} className="btn alt sm icon" iconOnly />
           </div>
         </div>
+        {reachMsg && <p className="rmeta" role="status" style={{ color: "var(--danger, #b3261e)" }}>{reachMsg}</p>}
       </div>
     </article></div>
   );

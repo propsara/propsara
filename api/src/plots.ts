@@ -7,7 +7,6 @@ import { queueAlerts, queuePriceDropAlerts } from "./alerts.js";
 import { fairPrices, priceDrops, priceHistory, recordPrice } from "./pricing.js";
 import { warmApcrda } from "./apcrda.js";
 import type { Config } from "./config.js";
-import { contactQuota } from "./shield.js";
 import { notifyUser } from "./push.js";
 import { FACINGS, TYPES, buildWhere, filterFields } from "./filters.js";
 
@@ -201,25 +200,13 @@ export function plotsRouter(db: Db, cfg: Config) {
     const photos = await db.query("SELECT id FROM plot_photos WHERE plot_id = $1 ORDER BY position, id", [id]);
     const [plot] = redact(await enrich([toPlot(p)]), req.user);
     const poster = req.user?.role === "admin" && p.owner_id != null ? (await posters(db, [p.owner_id])).get(p.owner_id) ?? null : undefined;
-    // Who a buyer should contact: the dealer or owner who posted a live listing, when they have a verified phone number.
-    // Admin-posted plots and unverified numbers fall back to the SaraProps team (contact is null).
-    let contact: { id: number; name: string; accountType: string; limited?: boolean; phone: string | null; phoneHint: string } | null = null;
+    // Who a buyer should contact: the dealer or owner who posted a live listing, when they have a phone number on their account.
+    // Admin-posted plots fall back to the SaraProps team (contact is null).
+    let contact: { id: number; name: string; accountType: string; phone: string; phoneVerified: boolean } | null = null;
     if (p.status === "approved" && p.availability === "active" && p.owner_id != null) {
       const u = (await db.query("SELECT name, phone, phone_verified, account_type, role FROM users WHERE id = $1", [p.owner_id])).rows[0];
-      // The seller's number is only shown to signed-in people, so it can't be scraped and spammed. Everyone else gets a masked hint.
-      // Numbers are metered per account per day, so one sign-up cannot harvest every seller's number.
-      let limited = false; let reveal = !!req.user;
-      if (req.user && req.user.role !== "admin" && req.user.id !== p.owner_id) {
-        const seen = (await db.query("SELECT 1 FROM contact_views WHERE user_id = $1 AND seller_id = $2 AND day = CURRENT_DATE", [req.user.id, p.owner_id])).rows.length > 0;
-        if (!seen) {
-          const used = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM contact_views WHERE user_id = $1 AND day = CURRENT_DATE", [req.user.id])).rows[0].n;
-          if (used >= contactQuota(cfg)) { limited = true; reveal = false; }
-          else await db.query("INSERT INTO contact_views (user_id, seller_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [req.user.id, p.owner_id]);
-        }
-      }
-      if (u && u.role !== "admin" && u.phone_verified && u.phone) contact = {
-        id: p.owner_id, name: u.name, accountType: u.account_type === "owner" ? "owner" : "dealer", ...(limited && { limited: true }),
-        phone: reveal ? u.phone : null, phoneHint: `+${String(u.phone).slice(0, 2)} ${String(u.phone).slice(2, 4)}••• •••${String(u.phone).slice(-2)}`,
+      if (u && u.role !== "admin" && u.phone) contact = {
+        id: p.owner_id, name: u.name, accountType: u.account_type === "owner" ? "owner" : "dealer", phone: u.phone, phoneVerified: !!u.phone_verified,
       };
     }
     // A signed-in buyer who sees the seller's number becomes a lead in the seller's inbox (once per plot). Needs their verified phone to be of use.
@@ -228,9 +215,9 @@ export function plotsRouter(db: Db, cfg: Config) {
         const b = (await db.query("SELECT name, phone, phone_verified FROM users WHERE id = $1", [req.user.id])).rows[0];
         if (b?.phone && b.phone_verified) {
           const ins = await db.query(
-            `INSERT INTO enquiries (plot_id, name, phone, message, source, user_id, consent_at) VALUES ($1,$2,$3,'','view',$4, now()) ON CONFLICT DO NOTHING`,
+            `INSERT INTO enquiries (plot_id, name, phone, message, source, user_id, consent_at) VALUES ($1,$2,$3,'','view',$4, now()) ON CONFLICT DO NOTHING RETURNING id`,
             [id, b.name, b.phone, req.user.id]);
-          if (ins.rowCount) await notifyUser(db, cfg, p.owner_id, { title: "A buyer viewed your number", body: `${b.name} viewed your number on ${p.title}`, url: "/account?tab=enquiries" });
+          if (ins.rows.length) await notifyUser(db, cfg, p.owner_id, { title: "A buyer viewed your number", body: `${b.name} viewed your number on ${p.title}`, url: "/account?tab=enquiries" });
         }
       } catch (e) { console.error("Could not record the buyer lead:", e instanceof Error ? e.message : e); }
     }

@@ -375,11 +375,11 @@ body.fullmap footer.site{display:none}
 .rbtns .btn.alt{background:var(--surface);color:var(--fg);border:1px solid var(--line)}
 .rbtns .btn.alt:hover{border-color:var(--brand)}
 .rbtns .btn.wa{background:#1fa855;color:#fff}
-.rbtns .btn.icon{padding:8px 10px}
+.rbtns .btn.icon{padding:9px 12px;justify-content:center}
 @container (max-width:480px){
   .rcard{grid-template-columns:1fr}
   .rthumb-box{min-height:150px}
-  .rfoot{flex-direction:column;align-items:stretch}.rbtns .btn{flex:1}.rbtns .btn.icon{flex:none}
+  .rfoot{flex-direction:column;align-items:stretch}.rbtns{justify-content:flex-end}
 }
 
 /* Equal cards: every card in the list has the same width and the same height, and a lone last card does not stretch. */

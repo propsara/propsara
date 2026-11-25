@@ -37,6 +37,3 @@ export function apiLimiters(cfg: Config): { general: RequestHandler; detail: Req
     detail: rateLimit({ ...base, windowMs: 60 * 60 * 1000, limit: 400 }),
   };
 }
-
-/** How many different sellers' phone numbers one signed-in account may reveal per day. */
-export const contactQuota = (cfg: Config) => cfg.contactViewsPerDay ?? 30;
