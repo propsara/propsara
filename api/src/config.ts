@@ -22,6 +22,8 @@ export interface Config {
   adminEmail?: string;
   adminPassword?: string;
   rateLimit: boolean;
+  /** Different sellers' numbers one account may view per day (default 30). */
+  contactViewsPerDay?: number;
   seedSamples: boolean;
   /** Plot-code lookup against APCRDA's public GIS service. Off unless explicitly enabled. */
   apcrdaLookup: boolean;
@@ -36,6 +38,10 @@ export interface Config {
   whatsappNumber?: string;
   /** Where new enquiries and buyer requirements are emailed. Empty turns it off. */
   leadsEmail: string;
+  /** Web push for sellers' new enquiries. Generate keys with `npx web-push generate-vapid-keys`. Empty turns push off. */
+  vapidPublicKey?: string;
+  vapidPrivateKey?: string;
+  vapidSubject?: string;
   /** Optional: connect WhatsApp's webhook so verification is automatic instead of confirmed by the team. */
   whatsappVerifyToken?: string;
   whatsappAppSecret?: string;
@@ -64,6 +70,9 @@ export function loadConfig(): Config {
     smtpUrl: process.env.SMTP_URL || undefined,
     whatsappNumber: (process.env.WHATSAPP_NUMBER || "").replace(/\D/g, "") || undefined,
     leadsEmail: (process.env.LEADS_EMAIL ?? "sales@saravest.in").trim(),
+    vapidPublicKey: process.env.VAPID_PUBLIC_KEY || undefined,
+    vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || undefined,
+    vapidSubject: (process.env.VAPID_SUBJECT ?? "mailto:sales@saravest.in").trim(),
     whatsappVerifyToken: process.env.WHATSAPP_VERIFY_TOKEN || undefined,
     whatsappAppSecret: process.env.WHATSAPP_APP_SECRET || undefined,
     requirePhoneVerified: process.env.REQUIRE_PHONE_VERIFIED === "true",

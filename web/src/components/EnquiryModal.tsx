@@ -1,6 +1,7 @@
 import { useEffect, useRef, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { LeadForm } from "./bits";
+import { T } from "../i18n";
 
 /** Enquiry form in a dialog. Esc, the close button or a click outside closes it, and focus returns to where it was. */
 export default function EnquiryModal({ plotId, title, onClose }: { plotId: number; title: string; onClose: () => void }) {
@@ -29,10 +30,10 @@ export default function EnquiryModal({ plotId, title, onClose }: { plotId: numbe
     <div className="modal-back" onClick={(e) => { e.stopPropagation(); onClose(); }}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="enq-title" ref={box} onClick={stop}>
         <button type="button" className="modal-x" aria-label="Close" onClick={onClose}>✕</button>
-        <h2 id="enq-title">Send an enquiry</h2>
+        <h2 id="enq-title"><T>Send an enquiry</T></h2>
         <p className="muted tiny" style={{ margin: "0 0 12px" }}>About: {title}</p>
         <LeadForm path="/enquiries" plotId={plotId} submitLabel="Send enquiry" extra={(g) => ({ message: g("message") })}>
-          <div><label htmlFor="enq-msg">Message</label><textarea id="enq-msg" name="message" rows={3} maxLength={1000} /></div>
+          <div><label htmlFor="enq-msg"><T>Message</T></label><textarea id="enq-msg" name="message" rows={3} maxLength={1000} /></div>
         </LeadForm>
       </div>
     </div>,

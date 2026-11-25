@@ -2,18 +2,19 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { api, errorText } from "../api";
 import type { PlotPage } from "../types";
 import PlotCard from "./PlotCard";
+import { T } from "../i18n";
 
 export const Loading = ({ error }: { error?: string }) =>
-  error ? <div className="alert">{error}</div> : <p className="muted">Loading…</p>;
+  error ? <div className="alert">{error}</div> : <p className="muted"><T>Loading…</T></p>;
 
 export function Pager({ page, total, limit, onPage }: { page: number; total: number; limit: number; onPage: (p: number) => void }) {
   const pages = Math.max(1, Math.ceil(total / limit));
   if (pages <= 1) return null;
   return (
     <div className="pager">
-      <button className="btn alt sm" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button>
+      <button className="btn alt sm" disabled={page <= 1} onClick={() => onPage(page - 1)}><T>Previous</T></button>
       <span className="muted">Page {page} of {pages}</span>
-      <button className="btn alt sm" disabled={page >= pages} onClick={() => onPage(page + 1)}>Next</button>
+      <button className="btn alt sm" disabled={page >= pages} onClick={() => onPage(page + 1)}><T>Next</T></button>
     </div>
   );
 }
@@ -21,7 +22,7 @@ export function Pager({ page, total, limit, onPage }: { page: number; total: num
 export function PlotGrid({ data }: { data: PlotPage }) {
   return data.items.length
     ? <div className="grid">{data.items.map((p) => <PlotCard key={p.id} plot={p} />)}</div>
-    : <p className="muted">No plots match your filters.</p>;
+    : <p className="muted"><T>No plots match your filters.</T></p>;
 }
 
 /** Posts a lead (enquiry or buyer requirement) and shows success/error. */
@@ -58,13 +59,13 @@ export function LeadForm({ path, plotId, children, submitLabel, extra }: {
   return (
     <form className="stack" onSubmit={submit} onInput={(e) => check(e.currentTarget)} onChange={(e) => check(e.currentTarget)}>
       <div className="row2">
-        <div><label htmlFor="lf-name">Name</label><input id="lf-name" name="name" required minLength={2} maxLength={80} autoComplete="name" /></div>
-        <div><label htmlFor="lf-phone">Phone / WhatsApp</label><input id="lf-phone" name="phone" required inputMode="tel" autoComplete="tel" placeholder="98765 43210" /></div>
+        <div><label htmlFor="lf-name"><T>Name</T></label><input id="lf-name" name="name" required minLength={2} maxLength={80} autoComplete="name" /></div>
+        <div><label htmlFor="lf-phone"><T>Phone / WhatsApp</T></label><input id="lf-phone" name="phone" required inputMode="tel" autoComplete="tel" placeholder="98765 43210" /></div>
       </div>
       {children}
-      <label className="consent"><input type="checkbox" name="consent" required /> <span>I agree to be contacted by phone, WhatsApp or email about this enquiry.</span></label>
+      <label className="consent"><input type="checkbox" name="consent" required /> <span><T>I agree to be contacted by phone, WhatsApp or email about this enquiry.</T></span></label>
       {state.msg && <div className={"alert" + (state.ok ? " ok" : "")} role="status">{state.msg}</div>}
-      <button className="btn" disabled={!ready || state.busy}>{state.busy ? "Sending…" : submitLabel}</button>
+      <button className="btn" disabled={!ready || state.busy}>{state.busy ? "Sending…" : <T>{submitLabel}</T>}</button>
     </form>
   );
 }

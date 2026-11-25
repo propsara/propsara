@@ -10,7 +10,9 @@ import { plotsRouter } from "./plots.js";
 import { adminRouter, leadsRouter } from "./leads.js";
 import { alertsAdminRouter, savedSearchRouter } from "./alerts.js";
 import { apcrdaRouter } from "./apcrda.js";
+import { pushRouter } from "./push.js";
 import { whatsappWebhook } from "./whatsapp.js";
+import { apiLimiters, botGuard } from "./shield.js";
 import { createMailer, type Mailer } from "./mail.js";
 
 export function createApp(db: Db, cfg: Config, deps: { mailer?: Mailer } = {}) {
@@ -20,6 +22,9 @@ export function createApp(db: Db, cfg: Config, deps: { mailer?: Mailer } = {}) {
   app.use(cors({ origin: cfg.corsOrigin.split(","), credentials: false }));
   app.use("/api/whatsapp/webhook", whatsappWebhook(db, cfg)); // needs the raw body, so it comes before the JSON parser
   app.use(express.json({ limit: "100kb" }));
+  app.use("/api", (_req, res, next) => { res.setHeader("X-Robots-Tag", "noindex, noai, noimageai"); next(); });
+  app.use("/api", botGuard(cfg));
+  app.use("/api", apiLimiters(cfg).general);
   app.use(authMiddleware(cfg.jwtSecret));
 
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
@@ -29,8 +34,11 @@ export function createApp(db: Db, cfg: Config, deps: { mailer?: Mailer } = {}) {
     : (_q: any, _s: any, n: () => void) => n();
   const mailer = deps.mailer ?? createMailer(cfg);
   app.use("/api/auth", authLimiter, authRouter(db, cfg, mailer));
+  const { detail } = apiLimiters(cfg);
+  app.use(["/api/plots/:id", "/api/sellers"], detail);
   app.use("/api", plotsRouter(db, cfg));
   app.use("/api", leadsRouter(db, cfg, mailer));
+  app.use("/api", pushRouter(db, cfg));
   app.use("/api/apcrda", apcrdaRouter(db, cfg));
   app.use("/api/saved-searches", savedSearchRouter(db));
   app.use("/api/admin/alerts", alertsAdminRouter(db));

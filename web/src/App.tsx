@@ -10,7 +10,7 @@ import Location from "./pages/Location";
 import PlotCode from "./pages/PlotCode";
 import Contact from "./pages/Contact";
 import { Login, Register } from "./pages/AuthPages";
-import Saved from "./pages/Saved";
+import SellerProfile from "./pages/SellerProfile";
 import Account from "./pages/Account";
 import Compare from "./pages/Compare";
 import { CompareTray } from "./compare";
@@ -19,11 +19,12 @@ import Tools from "./pages/Tools";
 import { PostProperty, EditProperty } from "./pages/PostProperty";
 import Admin from "./pages/Admin";
 import Icon from "./components/Icon";
+import { T, useT } from "./i18n";
 
 function Guard({ admin, children }: { admin?: boolean; children: ReactNode }) {
   const { user, ready } = useAuth();
   const loc = useLocation();
-  if (!ready) return <div className="wrap" style={{ padding: 40 }}>Loading…</div>;
+  if (!ready) return <div className="wrap" style={{ padding: 40 }}><T>Loading…</T></div>;
   if (!user) return <Navigate to="/login" state={{ from: loc.pathname }} replace />;
   if (admin && user.role !== "admin") return <Navigate to="/" replace />;
   return <>{children}</>;
@@ -37,11 +38,12 @@ function AccountBanner() {
   const msg = !user.phone ? "Add your mobile number so buyers and our team can reach you."
     : !user.phoneVerified ? "Verify your mobile number on WhatsApp to start posting and saving searches." : "";
   if (!msg) return null;
-  return <div className="banner" role="status"><div className="wrap">{msg} <Link to="/account"><b>Fix it now</b></Link></div></div>;
+  return <div className="banner" role="status"><div className="wrap">{msg} <Link to="/account"><b><T>Fix it now</T></b></Link></div></div>;
 }
 
 function Layout() {
   const { user, logout } = useAuth();
+  const { lang, setLang } = useT();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   useEffect(() => { setOpen(false); window.scrollTo({ top: 0, left: 0, behavior: "instant" }); }, [loc.pathname]);
@@ -49,17 +51,18 @@ function Layout() {
     <>
       <header className="site"><div className="wrap bar">
         <Link to="/" aria-label="SaraProps home"><Logo /></Link>
-        <button className="btn alt sm menu-btn" onClick={() => setOpen(!open)} aria-expanded={open}>Menu</button>
+        <button className="btn alt sm menu-btn" onClick={() => setOpen(!open)} aria-expanded={open}><T>Menu</T></button>
         <nav className={"main" + (open ? " open" : "")}>
-          <NavLink to="/search">Search</NavLink>
+          <NavLink to="/search"><T>Search</T></NavLink>
           {/* <NavLink to="/plot-code">Plot Code</NavLink> */}
-          <NavLink to="/tools">Tools</NavLink>
-          <NavLink to="/contact">Contact</NavLink>
-          {user && <NavLink to="/account">My account</NavLink>}
-          {user?.role === "admin" && <NavLink to="/admin">Admin</NavLink>}
-          {user ? (<button className="link" onClick={logout}>Sign out</button>)
-            : (<Link className="btn alt sm" to="/login">Sign in / Sign up</Link>)}
-          <Link className="btn sm" to="/post">Post Property</Link>
+          <NavLink to="/tools"><T>Tools</T></NavLink>
+          <NavLink to="/contact"><T>Contact</T></NavLink>
+          {user && <NavLink to="/account"><T>My account</T></NavLink>}
+          {user?.role === "admin" && <NavLink to="/admin"><T>Admin</T></NavLink>}
+          {user ? (<button className="link" onClick={logout}><T>Sign out</T></button>)
+            : (<Link className="btn alt sm" to="/login"><T>Sign in / Sign up</T></Link>)}
+          <button type="button" className="langsw" onClick={() => setLang(lang === "te" ? "en" : "te")} aria-label={lang === "te" ? "Switch to English" : "తెలుగులో చూడండి"}>{lang === "te" ? "English" : "తెలుగు"}</button>
+          <Link className="btn sm" to="/post"><T>Post Property</T></Link>
         </nav>
       </div></header>
       <AccountBanner />
@@ -71,22 +74,21 @@ function Layout() {
             <Logo light />
             <p style={{ maxWidth: 320 }}>APCRDA LPS residential and commercial plots in Amaravati, searchable by village, price, facing and size. Talk to us directly on call or WhatsApp.</p>
           </div>
-          <div><h4>Explore</h4><ul>
-            <li><Link to="/search">Search plots</Link></li>
-            <li><Link to="/plot-code">Plot code lookup</Link></li><li><Link to="/contact?topic=plot">Buyer requirement</Link></li></ul></div>
-          <div><h4>Account</h4><ul>
-            <li><Link to="/post">Post property</Link></li><li><Link to="/account">My account</Link></li>
-            <li><Link to="/saved">Search alerts</Link></li><li><Link to="/tools">Buyer tools</Link></li><li><Link to="/login">Sign in</Link></li></ul></div>
-          <div><h4>Contact</h4><ul>
+          <div><h4><T>Explore</T></h4><ul>
+            <li><Link to="/search"><T>Search plots</T></Link></li>
+            <li><Link to="/plot-code"><T>Plot code lookup</T></Link></li><li><Link to="/contact?topic=plot"><T>Buyer requirement</T></Link></li></ul></div>
+          <div><h4><T>Account</T></h4><ul>
+            <li><Link to="/post"><T>Post property</T></Link></li><li><Link to="/account"><T>My account</T></Link></li>
+            <li><Link to="/tools"><T>Buyer tools</T></Link></li><li><Link to="/login"><T>Sign in</T></Link></li></ul></div>
+          <div><h4><T>Contact</T></h4><ul>
             <li>{SITE.seller}</li>
             <li><a href={`tel:${SITE.phone}`}>{SITE.phone}</a></li>
             <li><a href={`mailto:${SITE.email}`}>{SITE.email}</a></li>
-            <li><a href={waLink("Hi SaraProps")} target="_blank" rel="noopener noreferrer">WhatsApp us</a></li>
-            <li><Link to="/contact">Send a message</Link></li></ul></div>
+            <li><a href={waLink("Hi SaraProps")} target="_blank" rel="noopener noreferrer"><T>WhatsApp us</T></a></li>
+            <li><Link to="/contact"><T>Send a message</T></Link></li></ul></div>
         </div>
         <div className="fine">© {new Date().getFullYear()} {SITE.name}. Listings are indicative; verify documents before purchase.</div>
       </div></footer>
-      <a className="wafab" href={waLink("Hi SaraProps, I'm interested in plots.")} target="_blank" rel="noopener noreferrer"><Icon name="whatsapp" size={20} /> WhatsApp</a>
     </>
   );
 }
@@ -99,6 +101,7 @@ export default function App() {
         <Route path="search" element={<Search />} />
         <Route path="buy" element={<Navigate to="/search" replace />} /> {/* old links */}
         <Route path="plots/:id" element={<PlotDetail />} />
+        <Route path="sellers/:id" element={<SellerProfile />} />
         <Route path="locations/:village" element={<Location />} />
         <Route path="map" element={<Navigate to="/search" replace />} />
         <Route path="plot-code" element={<PlotCode />} />
@@ -106,18 +109,18 @@ export default function App() {
         <Route path="contact" element={<Contact />} />
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />
-        <Route path="saved" element={<Guard><Saved /></Guard>} />
-        <Route path="favorites" element={<Navigate to="/saved" replace />} /> {/* favorites were removed */}
+        <Route path="saved" element={<Navigate to="/account" replace />} /> {/* old links */}
+        <Route path="favorites" element={<Navigate to="/account" replace />} />
         <Route path="tools" element={<Tools />} />
         <Route path="compare" element={<Compare />} />
         <Route path="account" element={<Guard><Account /></Guard>} />
         <Route path="verify-email" element={<VerifyEmail />} />
-        <Route path="post" element={<Guard><PostProperty /></Guard>} />
+        <Route path="post" element={<PostProperty />} />
         <Route path="my-listings" element={<Navigate to="/account" replace />} />
         <Route path="enquiries" element={<Navigate to="/account?tab=enquiries" replace />} />
         <Route path="my-listings/:id/edit" element={<Guard><EditProperty /></Guard>} />
         <Route path="admin" element={<Guard admin><Admin /></Guard>} />
-        <Route path="*" element={<div className="wrap narrow" style={{ padding: "64px 20px" }}><h1>Page not found</h1><p><Link className="btn" to="/">Back home</Link></p></div>} />
+        <Route path="*" element={<div className="wrap narrow" style={{ padding: "64px 20px" }}><h1><T>Page not found</T></h1><p><Link className="btn" to="/"><T>Back home</T></Link></p></div>} />
       </Route>
     </Routes>
   );

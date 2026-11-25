@@ -7,12 +7,15 @@ import { queueAlerts, queuePriceDropAlerts } from "./alerts.js";
 import { fairPrices, priceDrops, priceHistory, recordPrice } from "./pricing.js";
 import { warmApcrda } from "./apcrda.js";
 import type { Config } from "./config.js";
+import { contactQuota } from "./shield.js";
+import { notifyUser } from "./push.js";
 import { FACINGS, TYPES, buildWhere, filterFields } from "./filters.js";
 
 export const APPROVALS = ["", "CRDA", "DTCP", "RERA", "Gram Panchayat", "Other"] as const;
 /** Documents a buyer should ask for. Sellers declare them; only an admin can mark them verified. */
 export const DOC_KEYS = ["ec", "saleDeed", "passbook", "layoutApproval", "taxReceipt", "adangal"] as const;
 export const MAX_PHOTOS = 8;
+export const BUMP_DAYS = 7;
 
 const docFlags = z.object({
   ec: z.boolean().optional(), saleDeed: z.boolean().optional(), passbook: z.boolean().optional(),
@@ -47,7 +50,7 @@ const listQuery = z.object({
   minLng: z.coerce.number().optional(),
   maxLng: z.coerce.number().optional(),
   sort: z.enum(["new", "lo", "hi"]).default("new"),
-  page: z.coerce.number().int().min(1).default(1),
+  page: z.coerce.number().int().min(1).max(40).default(1), // no walking the whole catalogue page by page
   limit: z.coerce.number().int().min(1).max(50).default(12),
 });
 
@@ -69,7 +72,7 @@ export async function posters(db: Db, ownerIds: (number | null)[]) {
 }
 
 export const COLS = `id, owner_id, plot_code, title, village, type, facing, size_sq_yd, price_per_sq_yd,
-  (size_sq_yd::bigint * price_per_sq_yd)::float8 AS total_price, landmark, lat, lng, description, status, availability, sold_at, badge, created_at, approved_at,
+  (size_sq_yd::bigint * price_per_sq_yd)::float8 AS total_price, landmark, lat, lng, description, status, availability, sold_at, views, bumped_at, badge, created_at, approved_at,
   hide_plot_code, approval_authority, approval_number, docs, verified_owner, verified_approval, verified_docs,
   (SELECT ph.id FROM plot_photos ph WHERE ph.plot_id = plots.id ORDER BY ph.position, ph.id LIMIT 1) AS cover_photo_id,
   (SELECT count(*)::int FROM plot_photos ph WHERE ph.plot_id = plots.id) AS photo_count`;
@@ -93,6 +96,8 @@ export const toPlot = (r: any) => ({
   status: r.status,
   availability: r.availability ?? "active",
   soldAt: r.sold_at ?? null,
+  views: r.views ?? 0,
+  bumpedAt: r.bumped_at ?? null,
   badge: r.badge,
   createdAt: r.created_at,
   approvedAt: r.approved_at,
@@ -152,8 +157,10 @@ export function plotsRouter(db: Db, cfg: Config) {
     const total = v.rows.reduce((s, x) => s + x.n, 0);
     const avg = await db.query<{ a: number | null }>(
       "SELECT avg(price_per_sq_yd)::float8 AS a FROM plots WHERE status = 'approved' AND availability = 'active'");
+    const sellers = (await db.query<{ n: number }>("SELECT count(DISTINCT owner_id)::int AS n FROM plots WHERE status = 'approved' AND availability = 'active' AND owner_id IS NOT NULL")).rows[0].n;
     res.json({
       total,
+      sellers,
       avgPricePerSqYd: Math.round(avg.rows[0].a ?? 0),
       villages: v.rows.map((x) => ({ name: x.village, count: x.n, avgPricePerSqYd: Math.round(x.avg) })),
     });
@@ -164,7 +171,7 @@ export function plotsRouter(db: Db, cfg: Config) {
     const { conds, params } = buildWhere(q);
     const where = conds.join(" AND ");
     const order = q.sort === "lo" ? "size_sq_yd::bigint * price_per_sq_yd ASC"
-      : q.sort === "hi" ? "size_sq_yd::bigint * price_per_sq_yd DESC" : "created_at DESC, id DESC";
+      : q.sort === "hi" ? "size_sq_yd::bigint * price_per_sq_yd DESC" : "GREATEST(created_at, COALESCE(bumped_at, created_at)) DESC, id DESC";
     const total = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM plots WHERE ${where}`, params);
     const rows = await db.query(
       `SELECT ${COLS} FROM plots WHERE ${where} ORDER BY ${order} LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`, params);
@@ -187,17 +194,62 @@ export function plotsRouter(db: Db, cfg: Config) {
     const p = rows[0];
     const canSee = p && ((p.status === "approved" && p.availability !== "inactive") || req.user?.role === "admin" || (req.user && p.owner_id === req.user.id));
     if (!canSee) throw new HttpError(404, "Plot not found");
+    // Count a view when a buyer opens a live listing (not the owner or an admin looking at their own page).
+    if (p.status === "approved" && p.availability === "active" && req.user?.id !== p.owner_id && req.user?.role !== "admin") {
+      db.query("UPDATE plots SET views = views + 1 WHERE id = $1", [id]).catch(() => undefined);
+    }
     const photos = await db.query("SELECT id FROM plot_photos WHERE plot_id = $1 ORDER BY position, id", [id]);
     const [plot] = redact(await enrich([toPlot(p)]), req.user);
     const poster = req.user?.role === "admin" && p.owner_id != null ? (await posters(db, [p.owner_id])).get(p.owner_id) ?? null : undefined;
     // Who a buyer should contact: the dealer or owner who posted a live listing, when they have a verified phone number.
     // Admin-posted plots and unverified numbers fall back to the SaraProps team (contact is null).
-    let contact: { name: string; accountType: string; phone: string } | null = null;
+    let contact: { id: number; name: string; accountType: string; limited?: boolean; phone: string | null; phoneHint: string } | null = null;
     if (p.status === "approved" && p.availability === "active" && p.owner_id != null) {
       const u = (await db.query("SELECT name, phone, phone_verified, account_type, role FROM users WHERE id = $1", [p.owner_id])).rows[0];
-      if (u && u.role !== "admin" && u.phone_verified && u.phone) contact = { name: u.name, accountType: u.account_type === "owner" ? "owner" : "dealer", phone: u.phone };
+      // The seller's number is only shown to signed-in people, so it can't be scraped and spammed. Everyone else gets a masked hint.
+      // Numbers are metered per account per day, so one sign-up cannot harvest every seller's number.
+      let limited = false; let reveal = !!req.user;
+      if (req.user && req.user.role !== "admin" && req.user.id !== p.owner_id) {
+        const seen = (await db.query("SELECT 1 FROM contact_views WHERE user_id = $1 AND seller_id = $2 AND day = CURRENT_DATE", [req.user.id, p.owner_id])).rows.length > 0;
+        if (!seen) {
+          const used = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM contact_views WHERE user_id = $1 AND day = CURRENT_DATE", [req.user.id])).rows[0].n;
+          if (used >= contactQuota(cfg)) { limited = true; reveal = false; }
+          else await db.query("INSERT INTO contact_views (user_id, seller_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [req.user.id, p.owner_id]);
+        }
+      }
+      if (u && u.role !== "admin" && u.phone_verified && u.phone) contact = {
+        id: p.owner_id, name: u.name, accountType: u.account_type === "owner" ? "owner" : "dealer", ...(limited && { limited: true }),
+        phone: reveal ? u.phone : null, phoneHint: `+${String(u.phone).slice(0, 2)} ${String(u.phone).slice(2, 4)}••• •••${String(u.phone).slice(-2)}`,
+      };
+    }
+    // A signed-in buyer who sees the seller's number becomes a lead in the seller's inbox (once per plot). Needs their verified phone to be of use.
+    if (contact?.phone && req.user && req.user.role !== "admin" && req.user.id !== p.owner_id) {
+      try {
+        const b = (await db.query("SELECT name, phone, phone_verified FROM users WHERE id = $1", [req.user.id])).rows[0];
+        if (b?.phone && b.phone_verified) {
+          const ins = await db.query(
+            `INSERT INTO enquiries (plot_id, name, phone, message, source, user_id, consent_at) VALUES ($1,$2,$3,'','view',$4, now()) ON CONFLICT DO NOTHING`,
+            [id, b.name, b.phone, req.user.id]);
+          if (ins.rowCount) await notifyUser(db, cfg, p.owner_id, { title: "A buyer viewed your number", body: `${b.name} viewed your number on ${p.title}`, url: "/account?tab=enquiries" });
+        }
+      } catch (e) { console.error("Could not record the buyer lead:", e instanceof Error ? e.message : e); }
     }
     res.json({ ...plot, contact, photoIds: photos.rows.map((x: any) => x.id), priceHistory: await priceHistory(db, id), ...(poster !== undefined && { poster }) });
+  });
+
+  // A seller's public page: who they are and their live plots. No phone or email; buyers reach them through the plot page.
+  r.get("/sellers/:id", async (req, res) => {
+    const id = parseId(req.params.id);
+    const u = (await db.query("SELECT id, name, account_type, role, phone_verified, email_verified, created_at FROM users WHERE id = $1", [id])).rows[0];
+    if (!u || u.role === "admin") throw new HttpError(404, "Seller not found");
+    const { rows } = await db.query(`SELECT ${COLS} FROM plots WHERE owner_id = $1 AND status = 'approved' AND availability = 'active' ORDER BY approved_at DESC NULLS LAST, id DESC`, [id]);
+    const stats = (await db.query(
+      `SELECT count(*) FILTER (WHERE availability = 'sold')::int AS sold, count(*)::int AS total FROM plots WHERE owner_id = $1 AND status = 'approved'`, [id])).rows[0];
+    res.json({
+      id: u.id, name: u.name, accountType: u.account_type === "owner" ? "owner" : "dealer", phoneVerified: !!u.phone_verified, emailVerified: !!u.email_verified,
+      joinedAt: u.created_at, liveListings: rows.length, soldListings: stats.sold, totalListings: stats.total,
+      plots: redact(await enrich(rows.map(toPlot)), req.user),
+    });
   });
 
   async function nearby(p: any, user?: { id: number; role: string }, limit = 4) {
@@ -301,6 +353,19 @@ export function plotsRouter(db: Db, cfg: Config) {
     res.json(toPlot(rows[0]));
   });
 
+  // Brings a live listing back to the top of "newest". Once a week per listing.
+  r.post("/plots/:id/bump", requireAuth, async (req, res) => {
+    const id = parseId(req.params.id);
+    await ownedPlot(req, id);
+    const cur = (await db.query("SELECT status, availability, bumped_at, created_at FROM plots WHERE id = $1", [id])).rows[0];
+    if (cur.status !== "approved" || cur.availability !== "active") throw new HttpError(409, "Only live listings can be moved to the top.");
+    const last = new Date(cur.bumped_at ?? cur.created_at).getTime();
+    const next = last + BUMP_DAYS * 86_400_000;
+    if (Date.now() < next) throw new HttpError(429, `You can move this listing to the top again on ${new Date(next).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}.`);
+    const { rows } = await db.query(`UPDATE plots SET bumped_at = now() WHERE id = $1 RETURNING ${COLS}`, [id]);
+    res.json(toPlot(rows[0]));
+  });
+
   r.delete("/plots/:id", requireAuth, async (req, res) => {
     const id = parseId(req.params.id);
     await ownedPlot(req, id);
@@ -347,7 +412,10 @@ export function plotsRouter(db: Db, cfg: Config) {
 
   r.get("/my/plots", requireAuth, async (req, res) => {
     const { rows } = await db.query(`SELECT ${COLS} FROM plots WHERE owner_id = $1 ORDER BY created_at DESC`, [req.user!.id]);
-    res.json(await enrich(rows.map(toPlot)));
+    const enq = await db.query<{ plot_id: number; n: number }>(
+      "SELECT e.plot_id, count(*)::int AS n FROM enquiries e JOIN plots p ON p.id = e.plot_id WHERE p.owner_id = $1 GROUP BY e.plot_id", [req.user!.id]);
+    const counts = new Map(enq.rows.map((x) => [x.plot_id, x.n]));
+    res.json((await enrich(rows.map(toPlot))).map((p) => ({ ...p, enquiryCount: counts.get(p.id) ?? 0 })));
   });
 
 

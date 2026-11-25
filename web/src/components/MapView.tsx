@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -59,24 +59,58 @@ export default function MapView({ plots, fit = true, onMove, height = 380, polyg
     return () => { ro.disconnect(); m.remove(); map.current = null; };
   }, []);
 
-  useEffect(() => {
+  // Pins are grouped into numbered clusters while zoomed out, so a busy map stays readable. Click a cluster to zoom into it.
+  const pointsRef = useRef<Plot[]>([]);
+  const draw = useCallback(() => {
     const m = map.current, g = layer.current;
     if (!m || !g) return;
     g.clearLayers();
-    const pts = plots.filter((p) => p.lat != null && p.lng != null);
+    const pts = pointsRef.current;
+    const cluster = m.getZoom() < 16;
+    const cells = new Map<string, Plot[]>();
     for (const p of pts) {
-      const pop = document.createElement("div");
-      const a = document.createElement("a");
-      a.href = `/plots/${p.id}`;
-      a.textContent = p.title;
-      a.onclick = (e) => { e.preventDefault(); navigate(`/plots/${p.id}`); };
-      const info = document.createElement("div");
-      info.textContent = `${inr(p.totalPrice)} · ${p.sizeSqYd} sq.yd · ${p.village}`;
-      pop.append(a, info);
-      L.marker([p.lat!, p.lng!], { icon: pinIcon }).addTo(g).bindPopup(pop);
+      const px = m.project([p.lat!, p.lng!], m.getZoom());
+      const key = cluster ? `${Math.floor(px.x / 64)}:${Math.floor(px.y / 64)}` : String(p.id);
+      (cells.get(key) ?? cells.set(key, []).get(key)!).push(p);
     }
+    for (const group of cells.values()) {
+      if (group.length === 1) {
+        const p = group[0];
+        const pop = document.createElement("div");
+        const a = document.createElement("a");
+        a.href = `/plots/${p.id}`;
+        a.textContent = p.title;
+        a.onclick = (e) => { e.preventDefault(); navigate(`/plots/${p.id}`); };
+        const info = document.createElement("div");
+        info.textContent = `${inr(p.totalPrice)} · ${p.sizeSqYd} sq.yd · ${p.village}`;
+        pop.append(a, info);
+        L.marker([p.lat!, p.lng!], { icon: pinIcon }).addTo(g).bindPopup(pop);
+      } else {
+        const lat = group.reduce((t, p) => t + p.lat!, 0) / group.length, lng = group.reduce((t, p) => t + p.lng!, 0) / group.length;
+        const size = group.length < 10 ? 38 : group.length < 100 ? 46 : 54;
+        const icon = L.divIcon({ className: "sp-cluster", html: `<span>${group.length}</span>`, iconSize: [size, size] });
+        const bounds = L.latLngBounds(group.map((p) => [p.lat!, p.lng!] as [number, number]));
+        L.marker([lat, lng], { icon, keyboard: true, title: `${group.length} plots, zoom in` }).addTo(g)
+          .on("click", () => m.fitBounds(bounds.pad(0.3), { maxZoom: 17 }));
+      }
+    }
+  }, [navigate]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    m.on("zoomend", draw);
+    return () => { m.off("zoomend", draw); };
+  }, [draw]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return;
+    const pts = plots.filter((p) => p.lat != null && p.lng != null);
+    pointsRef.current = pts;
+    draw();
     if (fit && pts.length) m.fitBounds(pts.map((p) => [p.lat!, p.lng!] as [number, number]), { padding: [30, 30], maxZoom: 15 });
-  }, [plots, fit, navigate]);
+  }, [plots, fit, draw]);
 
   // Optional toggle for APCRDA's plot boundaries, shown only when the APCRDA integration is enabled.
   const service = apcrda.data?.enabled ? apcrda.data.mapService : undefined;

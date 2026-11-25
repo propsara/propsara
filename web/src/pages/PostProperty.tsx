@@ -6,6 +6,7 @@ import { Loading } from "../components/bits";
 import { PhotoManager, PhotoPicker, uploadAll } from "../components/photos";
 import { APPROVALS, DOC_KEYS, DOC_LABELS, FACINGS, type ApcrdaResult, type DocKey, type Plot, type PlotInput } from "../types";
 
+const DRAFT_KEY = "sp_post_draft";
 const num = (s: FormDataEntryValue | null) => (s === null || s === "" ? null : Number(s));
 
 function PlotForm({ initial, onSave, onCancel, label, withPhotos, photoSlot, prefillCode, note }: {
@@ -20,6 +21,7 @@ function PlotForm({ initial, onSave, onCancel, label, withPhotos, photoSlot, pre
   const [choices, setChoices] = useState<{ code: string; village: string | null }[]>([]);
   const [fetching, setFetching] = useState(false);
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [hasCode, setHasCode] = useState(!!(initial?.plotCode ?? prefillCode));
   const [total, setTotal] = useState<number | null>(initial ? initial.sizeSqYd * initial.pricePerSqYd : null);
   // Total value shown beside the submit button, so the seller sees what buyers will see.
@@ -29,6 +31,26 @@ function PlotForm({ initial, onSave, onCancel, label, withPhotos, photoSlot, pre
     const price = Number((f.elements.namedItem("pricePerSqYd") as HTMLInputElement | null)?.value);
     setTotal(size > 0 && price > 0 ? size * price : null);
   };
+
+  // A seller who filled the form before signing in finds it filled in again when they come back.
+  useEffect(() => {
+    if (initial) return;
+    let raw: string | null = null;
+    try { raw = localStorage.getItem(DRAFT_KEY); } catch { /* optional */ }
+    const f = formRef.current;
+    if (!raw || !f) return;
+    try {
+      const d = JSON.parse(raw) as Record<string, string | boolean>;
+      for (const [k, v] of Object.entries(d)) {
+        const el = f.elements.namedItem(k) as HTMLInputElement | null;
+        if (!el || !("value" in el)) continue;
+        if (typeof v === "boolean") el.checked = v; else el.value = v;
+      }
+      setHasCode(!!String(d.plotCode ?? "").trim()); updateTotal();
+      localStorage.removeItem(DRAFT_KEY);
+    } catch { /* ignore a broken draft */ }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Fields filled automatically from APCRDA. A value the seller typed themselves is never overwritten.
   const autoFilled = useRef<Record<string, string>>({});
@@ -115,6 +137,13 @@ function PlotForm({ initial, onSave, onCancel, label, withPhotos, photoSlot, pre
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
+    if (!user) { // Keep what they typed, sign in, then come back to a filled form. Photos have to be added again.
+      const draft: Record<string, string | boolean> = {};
+      fd.forEach((v, k) => { if (typeof v === "string") draft[k] = v === "on" ? true : v; });
+      try { localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); } catch { /* optional */ }
+      navigate("/login", { state: { from: "/post" } });
+      return;
+    }
     const s = (k: string) => String(fd.get(k) ?? "").trim();
     const docs: Partial<Record<DocKey, boolean>> = {};
     DOC_KEYS.forEach((k) => { if (fd.get("doc-" + k)) docs[k] = true; });
@@ -229,10 +258,11 @@ export function PostProperty() {
   }
   return (
     <section><div className="wrap">
-      <Link className="back-link" to="/account">← Back to my account</Link>
+      <Link className="back-link" to={user ? "/account" : "/"}>← {user ? "Back to my account" : "Back home"}</Link>
       <div className="post-head"><h1>Post property</h1>
         <p className="muted">Add your plot code to fill in the details automatically, or post without one. New listings are reviewed before they appear publicly.</p></div>
-      <PlotForm onCancel={() => navigate("/account")} label="Submit for review" note="Our team reviews every listing, usually before it goes live." withPhotos prefillCode={sp.get("code") ?? undefined} onSave={async (d, files) => {
+      {!user && <div className="alert ok" role="status" style={{ maxWidth: 1180, margin: "0 auto 16px" }}>Fill in your plot details now. We ask you to sign in or create an account only when you submit, and your details are kept.</div>}
+      <PlotForm onCancel={() => navigate(user ? "/account" : "/")} label={user ? "Submit for review" : "Continue to sign in"} note="Our team reviews every listing, usually before it goes live." withPhotos prefillCode={sp.get("code") ?? undefined} onSave={async (d, files) => {
         const created = await api<Plot>("POST", "/plots", d);
         const failures = files.length ? await uploadAll(created.id, files) : [];
         if (failures.length) {

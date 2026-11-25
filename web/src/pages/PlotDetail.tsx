@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, apiUrl, errorText, photoUrl, useApcrdaEnabled, useGet } from "../api";
 import ApcrdaFacts from "../components/ApcrdaFacts";
@@ -8,6 +8,7 @@ import { LeadForm, Loading } from "../components/bits";
 import Share from "../components/Share";
 import Icon from "../components/Icon";
 import PosterInfo from "../components/PosterInfo";
+import NearbyPlaces from "../components/NearbyPlaces";
 import MapView from "../components/MapView";
 import PlotArt from "../components/PlotArt";
 import PlotCard from "../components/PlotCard";
@@ -15,6 +16,7 @@ import { SizeUnits, Trust } from "../components/Trust";
 import { PriceCheck, PriceHistory, DropTag } from "../components/Pricing";
 import { SITE, apcrdaViewerLink, waLink } from "../config";
 import { ACCOUNT_LABEL, DOC_KEYS, DOC_LABELS, fmtPhone, inr, type ApcrdaResult, type DocKey, type Plot } from "../types";
+import { T } from "../i18n";
 
 type Slide = { src: string; label: string; isPlan: boolean };
 
@@ -112,6 +114,30 @@ function VerifyPanel({ plot, onSaved }: { plot: Plot; onSaved: () => void }) {
   );
 }
 
+/** One line to the seller from a signed-in buyer: sends a normal enquiry with their account name and phone. */
+function QuickNote({ plotId, name, phone }: { plotId: number; name: string; phone: string }) {
+  const [text, setText] = useState("");
+  const [state, setState] = useState<{ ok?: boolean; msg?: string; busy?: boolean }>({});
+  async function send(e: FormEvent) {
+    e.preventDefault();
+    if (!text.trim()) return;
+    setState({ busy: true });
+    try { await api("POST", "/enquiries", { plotId, name, phone, message: text.trim(), consent: true }); setText(""); setState({ ok: true, msg: "Sent. The seller will see your name and number." }); }
+    catch (x) { setState({ ok: false, msg: errorText(x) }); }
+  }
+  return (
+    <form className="quicknote" onSubmit={send}>
+      <label htmlFor="qn"><T>Tell the seller what you are looking for (optional)</T></label>
+      <div className="qn-row">
+        <input id="qn" value={text} maxLength={300} onChange={(e) => setText(e.target.value)} placeholder="e.g. Corner plot, ready to visit this week" />
+        <button className="btn sm" disabled={!text.trim() || state.busy}><T>Send</T></button>
+      </div>
+      {state.msg ? <div className={"alert" + (state.ok ? " ok" : "")} role="status">{state.msg}</div>
+        : <p className="muted tiny" style={{ margin: "6px 0 0" }}><T>The seller can see that you viewed their number, with your name and phone.</T></p>}
+    </form>
+  );
+}
+
 export default function PlotDetail() {
   const { id } = useParams();
   const { user } = useAuth();
@@ -134,17 +160,17 @@ export default function PlotDetail() {
     <div className="detail">
       <nav className="subnav" aria-label="On this page"><div className="subnav-in">
         <button type="button" className="tool back" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/search"))}><Icon name="back" size={17} /> Back</button>
-        <a href="#overview" className="on">Overview</a>
-        <a href="#details">Plot details</a>
-        <a href="#price">Price</a>
-        {official.data && <a href="#official">APCRDA record</a>}
-        {p.lat != null && p.lng != null && <a href="#location">Location</a>}
+        <a href="#overview" className="on"><T>Overview</T></a>
+        <a href="#details"><T>Plot details</T></a>
+        <a href="#price"><T>Price</T></a>
+        {official.data && <a href="#official"><T>APCRDA record</T></a>}
+        {p.lat != null && p.lng != null && <a href="#location"><T>Location</T></a>}
         <span className="spacer" />
         <Share title={p.title} text={shareText} />
       </div></nav>
 
       <div className="wrap">
-        {sold && <div className="alert" role="status" style={{ margin: "12px 0" }}><b>This plot has been sold.</b> It is no longer available. <Link to="/search">See similar plots</Link></div>}
+        {sold && <div className="alert" role="status" style={{ margin: "12px 0" }}><b><T>This plot has been sold.</T></b> It is no longer available. <Link to="/search"><T>See similar plots</T></Link></div>}
         {!live && !sold && <div className="alert" style={{ margin: "12px 0" }}>This listing is <b>{p.availability === "inactive" ? "inactive" : p.status}</b> and only visible to you.</div>}
         <Gallery plot={p} />
 
@@ -164,31 +190,31 @@ export default function PlotDetail() {
             </div>
 
             <div className="dcard">
-              <h2>About this plot</h2>
+              <h2><T>About this plot</T></h2>
               <p style={{ whiteSpace: "pre-line" }}>{p.description || `${p.type} plot of ${p.sizeSqYd} sq.yd, ${p.facing} facing, in ${p.village}.`}</p>
               <div className="hint">
-                <Link className="btn alt sm" to={`/tools?tab=stamp&${costQs}`}>Stamp duty estimate</Link>
-                <Link className="btn alt sm" to={`/tools?tab=emi&${costQs}`}>Loan EMI</Link>
-                <Link className="btn alt sm" to={`/tools?tab=units&size=${p.sizeSqYd}`}>Convert units</Link>
+                <Link className="btn alt sm" to={`/tools?tab=stamp&${costQs}`}><T>Stamp duty estimate</T></Link>
+                <Link className="btn alt sm" to={`/tools?tab=emi&${costQs}`}><T>Loan EMI</T></Link>
+                <Link className="btn alt sm" to={`/tools?tab=units&size=${p.sizeSqYd}`}><T>Convert units</T></Link>
               </div>
             </div>
 
             <div className="dcard" id="details">
-              <h2>Plot details</h2>
+              <h2><T>Plot details</T></h2>
               <dl className="kv">
-                <dt>Plot code</dt><dd>{p.plotCodeHidden ? "Private. Ask us for it." : p.plotCode || "—"}{p.hidePlotCode && !p.plotCodeHidden ? " (hidden from buyers)" : ""}</dd>
-                <dt>Type</dt><dd>{p.type}</dd>
-                <dt>Area</dt><dd>{p.sizeSqYd} sq.yd</dd>
-                <dt>Facing</dt><dd>{p.facing}</dd>
-                <dt>Village</dt><dd><Link to={`/locations/${encodeURIComponent(p.village)}`}>{p.village}</Link></dd>
-                <dt>Price per sq.yd</dt><dd>₹{p.pricePerSqYd.toLocaleString("en-IN")}</dd>
-                <dt>Total value</dt><dd>{inr(p.totalPrice)}</dd>
-                <dt>Posted</dt><dd>{new Date(p.createdAt).toLocaleDateString()}</dd>
+                <dt><T>Plot code</T></dt><dd>{p.plotCodeHidden ? "Private. Ask us for it." : p.plotCode || "—"}{p.hidePlotCode && !p.plotCodeHidden ? " (hidden from buyers)" : ""}</dd>
+                <dt><T>Type</T></dt><dd>{p.type}</dd>
+                <dt><T>Area</T></dt><dd>{p.sizeSqYd} sq.yd</dd>
+                <dt><T>Facing</T></dt><dd>{p.facing}</dd>
+                <dt><T>Village</T></dt><dd><Link to={`/locations/${encodeURIComponent(p.village)}`}>{p.village}</Link></dd>
+                <dt><T>Price per sq.yd</T></dt><dd>₹{p.pricePerSqYd.toLocaleString("en-IN")}</dd>
+                <dt><T>Total value</T></dt><dd>{inr(p.totalPrice)}</dd>
+                <dt><T>Posted</T></dt><dd>{new Date(p.createdAt).toLocaleDateString()}</dd>
               </dl>
             </div>
 
             <div className="dcard" id="price">
-              <h2>Price</h2>
+              <h2><T>Price</T></h2>
               <PriceCheck plot={p} />
               <PriceHistory history={p.priceHistory ?? []} />
             </div>
@@ -204,11 +230,11 @@ export default function PlotDetail() {
               return (
                 <div className="dcard" id="official">
                   <span className="pill approved">APCRDA record found</span>
-                  <h2 style={{ marginTop: 8 }}>Official plan view</h2>
+                  <h2 style={{ marginTop: 8 }}><T>Official plan view</T></h2>
                   {warns.map((w) => <div key={w} className="alert" style={{ marginBottom: 8 }}>{w} Ask the seller to explain before you pay.</div>)}
                   <Snapshot plot={o} />
                   <ApcrdaFacts plot={o} />
-                  <p className="muted" style={{ marginTop: 12 }}>This shows the plot code exists in APCRDA's records. It does not prove who owns it. <Link to={`/plot-code?code=${encodeURIComponent(o.plotCode)}`}>Full APCRDA details</Link></p>
+                  <p className="muted" style={{ marginTop: 12 }}>This shows the plot code exists in APCRDA's records. It does not prove who owns it. <Link to={`/plot-code?code=${encodeURIComponent(o.plotCode)}`}><T>Full APCRDA details</T></Link></p>
                 </div>);
             })()}
 
@@ -222,11 +248,12 @@ export default function PlotDetail() {
 
             {p.lat != null && p.lng != null && (
               <div className="dcard" id="location">
-                <h2>Location</h2>
+                <h2><T>Location</T></h2>
                 <MapView plots={[p]} height={320} />
-                <p className="muted">Map pin is indicative. Contact us for the exact boundary.</p>
-                <a className="btn alt sm" href={apcrdaViewerLink(p.lat, p.lng)} target="_blank" rel="noopener noreferrer">Open in APCRDA interactive map</a>
+                <p className="muted"><T>Map pin is indicative. Contact us for the exact boundary.</T></p>
+                <a className="btn alt sm" href={apcrdaViewerLink(p.lat, p.lng)} target="_blank" rel="noopener noreferrer"><T>Open in APCRDA interactive map</T></a>
               </div>)}
+            {p.lat != null && p.lng != null && <NearbyPlaces lat={p.lat} lng={p.lng} />}
           </div>
 
           <aside className="dside">
@@ -234,35 +261,45 @@ export default function PlotDetail() {
               {(() => {
                 const c = p.contact;
                 const name = c ? c.name : SITE.seller;
-                const phone = c ? `+${c.phone}` : SITE.phone;
-                const wa = c ? `https://wa.me/${c.phone}?text=${encodeURIComponent(`Hi ${c.name}, I'm interested in your plot ${code} (${p.title}, ${p.village}) on SaraProps.`)}` : waLink(`Hi SaraProps, I'm interested in plot ${code} (${p.title}, ${p.village}).`);
+                const phone = c?.phone ? `+${c.phone}` : SITE.phone;
+                const wa = c?.phone ? `https://wa.me/${c.phone}?text=${encodeURIComponent(`Hi ${c.name}, I'm interested in your plot ${code} (${p.title}, ${p.village}) on SaraProps.`)}` : waLink(`Hi SaraProps, I'm interested in plot ${code} (${p.title}, ${p.village}).`);
+                const hidden = !!c && !c.phone; // a seller's number is only shown to signed-in people
                 return (<>
                   <div className="contact-who">
                     <span className="ci"><Icon name="user" size={20} /></span>
                     <div>
-                      <b>{name}</b>
+                      <b>{c ? <Link to={`/sellers/${c.id}`}>{name}</Link> : name}</b>
                       <div className="muted">
-                        {c ? <>{ACCOUNT_LABEL[c.accountType]} · <span className="ok-text">✔ Verified phone</span></> : <>Seller · <a href={`mailto:${SITE.email}`}>{SITE.email}</a></>}
+                        {c ? <>{ACCOUNT_LABEL[c.accountType]} · <span className="ok-text"><T>✔ Verified phone</T></span></> : <>Seller · <a href={`mailto:${SITE.email}`}>{SITE.email}</a></>}
                       </div>
                     </div>
                   </div>
-                  <a className="btn wa lg" style={{ width: "100%" }} target="_blank" rel="noopener noreferrer" href={wa}><Icon name="whatsapp" size={18} /> Chat on WhatsApp</a>
-                  <a className="btn alt lg" style={{ width: "100%", marginTop: 10 }} href={`tel:${phone}`}><Icon name="phone" size={18} /> Call {c ? fmtPhone(c.phone) : "now"}</a>
+                  {hidden ? (<>
+                    <p className="muted" style={{ margin: "0 0 10px" }}>{c!.phoneHint}</p>
+                    {c!.limited
+                      ? <div className="alert" role="status"><T>You have viewed the daily limit of seller numbers. Try again tomorrow, or send a message from the Contact page.</T></div>
+                      : <><Link className="btn lg" style={{ width: "100%" }} to="/login" state={{ from: `/plots/${p.id}` }}><T>Sign in to view number</T></Link>
+                        <p className="muted tiny" style={{ margin: "8px 0 0" }}><T>We hide numbers from signed-out visitors to protect sellers from spam.</T></p></>}
+                  </>) : (<>
+                    <a className="btn wa lg" style={{ width: "100%" }} target="_blank" rel="noopener noreferrer" href={wa}><Icon name="whatsapp" size={18} /> Chat on WhatsApp</a>
+                    <a className="btn alt lg" style={{ width: "100%", marginTop: 10 }} href={`tel:${phone}`}><Icon name="phone" size={18} /> Call {c?.phone ? fmtPhone(c.phone) : "now"}</a>
+                    {c?.phone && live && user?.phone && user.id !== p.ownerId && user.role !== "admin" && <QuickNote plotId={p.id} name={user.name} phone={user.phone} />}
+                  </>)}
                 </>);
               })()}
             </div>}
             {live && (
               <div className="dcard">
-                <h3>Send an enquiry</h3>
+                <h3><T>Send an enquiry</T></h3>
                 <LeadForm path="/enquiries" plotId={p.id} submitLabel="Send enquiry" extra={(g) => ({ message: g("message") })}>
-                  <div><label htmlFor="pd-msg">Message</label><textarea id="pd-msg" name="message" rows={3} maxLength={1000} /></div>
+                  <div><label htmlFor="pd-msg"><T>Message</T></label><textarea id="pd-msg" name="message" rows={3} maxLength={1000} /></div>
                 </LeadForm>
               </div>)}
           </aside>
         </div>
 
         {near.data && near.data.length > 0 && (<>
-          <h2 style={{ marginTop: 32 }}>Nearby plots</h2>
+          <h2 style={{ marginTop: 32 }}><T>Nearby plots</T></h2>
           <div className="grid">{near.data.map((n) => <PlotCard key={n.id} plot={n} distanceKm={n.distanceKm} />)}</div>
         </>)}
       </div>

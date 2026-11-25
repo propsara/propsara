@@ -6,6 +6,7 @@ import type { Config } from "./config.js";
 import { HttpError, parseId, requireAdmin, requireAuth } from "./http.js";
 import { COLS, DOC_KEYS, cleanDocs, posters, toPlot } from "./plots.js";
 import { queueAlerts, queuePriceDropAlerts } from "./alerts.js";
+import { notifyUser } from "./push.js";
 import { refreshApcrda, warmApcrda } from "./apcrda.js";
 import { leadMail, type Mailer } from "./mail.js";
 
@@ -46,28 +47,43 @@ export function leadsRouter(db: Db, cfg: Config, mailer: Mailer) {
     let plotLabel: string | undefined;
     // An enquiry about a plot goes to the dealer or owner who posted it. Team-added plots and general messages go to the SaraProps team.
     let seller: { email: string | null; verified: boolean } | null = null;
+    let sellerId: number | null = null;
     if (d.plotId) {
       const row = (await db.query(
-        `SELECT p.title, p.village, p.plot_code, p.availability, u.role, u.email, u.email_verified
+        `SELECT p.title, p.village, p.plot_code, p.availability, p.owner_id, u.role, u.email, u.email_verified
          FROM plots p LEFT JOIN users u ON u.id = p.owner_id WHERE p.id = $1 AND p.status = 'approved'`, [d.plotId])).rows[0];
       if (!row) throw new HttpError(404, "Plot not found");
       if (row.availability !== 'active') throw new HttpError(409, "This plot is no longer available");
       plotLabel = `${row.plot_code ? row.plot_code + " · " : ""}${row.title}, ${row.village}`;
-      if (row.role && row.role !== "admin") seller = { email: row.email, verified: !!row.email_verified };
+      if (row.role && row.role !== "admin") { seller = { email: row.email, verified: !!row.email_verified }; sellerId = row.owner_id; }
     }
+    // A written enquiry replaces the buyer's "viewed your number" lead for the same plot, so the seller sees one entry.
+    if (d.plotId) await db.query("DELETE FROM enquiries WHERE plot_id = $1 AND source = 'view' AND right(regexp_replace(phone, '\\D', '', 'g'), 10) = right($2, 10)", [d.plotId, d.phone.replace(/\D/g, "")]);
     await db.query("INSERT INTO enquiries (plot_id, name, phone, message, consent_at) VALUES ($1,$2,$3,$4, now())", [d.plotId ?? null, d.name, d.phone, d.message]);
     // The seller always sees it in their account; they also get an email when they have a verified address.
     if (!seller) await notifyLead(cfg, mailer, "enquiry", { name: d.name, phone: d.phone, plot: plotLabel, text: d.message });
     else if (seller.email && seller.verified) await notifyLead(cfg, mailer, "enquiry", { name: d.name, phone: d.phone, plot: plotLabel, text: d.message, forSeller: true }, seller.email);
+    if (sellerId != null) await notifyUser(db, cfg, sellerId, { title: "New enquiry on SaraProps", body: `${d.name} asked about ${plotLabel ?? "your plot"}`, url: "/account?tab=enquiries" });
     res.status(201).json({ ok: true });
   });
 
   // The dealer's or owner's own inbox: enquiries about the plots they posted.
   r.get("/my/enquiries", requireAuth, async (req, res) => {
     const { rows } = await db.query(
-      `SELECT e.id, e.plot_id, p.title AS plot_title, e.name, e.phone, e.message, e.created_at
+      `SELECT e.id, e.plot_id, p.title AS plot_title, e.name, e.phone, e.message, e.created_at, e.status, e.note, e.source
        FROM enquiries e JOIN plots p ON p.id = e.plot_id WHERE p.owner_id = $1 ORDER BY e.created_at DESC LIMIT 200`, [req.user!.id]);
-    res.json(rows.map((x: any) => ({ id: x.id, plotId: x.plot_id, plotTitle: x.plot_title, name: x.name, phone: x.phone, message: x.message, createdAt: x.created_at })));
+    res.json(rows.map((x: any) => ({ id: x.id, plotId: x.plot_id, plotTitle: x.plot_title, name: x.name, phone: x.phone, message: x.message, createdAt: x.created_at, status: x.status, note: x.note, source: x.source })));
+  });
+
+  // Follow-up: where the enquiry stands and a private note. Only the seller who owns the plot can change it.
+  r.patch("/my/enquiries/:id", requireAuth, async (req, res) => {
+    const d = z.object({ status: z.enum(["new", "contacted", "visit", "closed"]).optional(), note: z.string().trim().max(1000).optional() }).parse(req.body);
+    const { rows } = await db.query(
+      `UPDATE enquiries e SET status = COALESCE($3, e.status), note = COALESCE($4, e.note), updated_at = now()
+       FROM plots p WHERE e.id = $1 AND p.id = e.plot_id AND p.owner_id = $2 RETURNING e.id, e.status, e.note`,
+      [parseId(req.params.id), req.user!.id, d.status ?? null, d.note ?? null]);
+    if (!rows[0]) throw new HttpError(404, "Enquiry not found");
+    res.json(rows[0]);
   });
 
   r.post("/requirements", limiter, async (req, res) => {

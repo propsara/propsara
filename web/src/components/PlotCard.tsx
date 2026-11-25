@@ -10,6 +10,7 @@ import { ShareButton } from "./Share";
 import EnquiryModal from "./EnquiryModal";
 import Icon from "./Icon";
 import { inr, type Plot } from "../types";
+import { T } from "../i18n";
 
 export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: Plot; distanceKm?: number; row?: boolean }) {
   const navigate = useNavigate();
@@ -60,7 +61,7 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
         {(p.approvalAuthority || isVerified(p) || p.fairPrice || p.priceDrop) && (
           <div className="rbadges">
             {p.approvalAuthority && <span>{p.approvalAuthority} approved</span>}
-            {isVerified(p) && <span className="tag-ok">✔ Verified</span>}
+            {isVerified(p) && <span className="tag-ok"><T>✔ Verified</T></span>}
             <FairChip p={p} /><DropTag p={p} />
           </div>)}
         <div className="rfoot">
@@ -81,7 +82,7 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
         {plan ? (<><img className="cover" src={plan} alt="" loading="lazy" onError={() => setPlanFailed(true)} /><span className="ring" aria-hidden="true" /></>)
           : p.coverPhotoId ? <img className="cover" src={photoUrl(p.coverPhotoId)} alt="" loading="lazy" /> : <PlotArt id={p.id} />}
         {p.badge && <span className="badge">{p.badge}</span>}
-        <span className="area">{p.sizeSqYd}<small>sq.yd</small></span>
+        <span className="area">{p.sizeSqYd}<small><T>sq.yd</T></small></span>
         <span className="kind">{p.type}</span>
       </Link>
       <div className="body">
@@ -90,7 +91,7 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
         <Link to={`/plots/${p.id}`}>{p.title}</Link>
         <div className="facts-line"><b>{p.sizeSqYd}</b> sq.yd <i>•</i> {sqft.toLocaleString("en-IN")} sq.ft <i>•</i> {p.type}{p.plotCode ? <> <i>•</i> <span title="Plot code">{p.plotCode}</span></> : null}</div>
         <div className="tags">
-          {isVerified(p) && <span className="tag-ok">✔ Verified</span>}
+          {isVerified(p) && <span className="tag-ok"><T>✔ Verified</T></span>}
           {p.approvalAuthority && <span>{p.approvalAuthority} approved</span>}
           <FairChip p={p} />
           <span>{p.facing} facing</span><span>{p.village}</span>
@@ -100,8 +101,8 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
         <div className="muted listed">{listed}</div>
         <label className="cmp"><input type="checkbox" checked={cmp.has(p.id)} disabled={!cmp.has(p.id) && cmp.full} onChange={() => cmp.toggle(p.id)} /> Compare</label>
         <div className="actions two">
-          <Link className="btn" to={`/plots/${p.id}`}>View Details</Link>
-          <button type="button" className="btn alt" onClick={() => setEnquiring(true)} aria-haspopup="dialog">Send Enquiry</button>
+          <Link className="btn" to={`/plots/${p.id}`}><T>View Details</T></Link>
+          <button type="button" className="btn alt" onClick={() => setEnquiring(true)} aria-haspopup="dialog"><T>Send Enquiry</T></button>
         </div>
       </div>
       {enquiring && <EnquiryModal plotId={p.id} title={p.title} onClose={() => setEnquiring(false)} />}

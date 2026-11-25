@@ -35,8 +35,8 @@ function AuthForm({ mode }: { mode: "login" | "register" }) {
       <aside className="auth-side">
         <Logo light />
         <h2>{isLogin ? "Welcome back" : "Join SaraProps"}</h2>
-        <p>{isLogin ? "Sign in to manage your listings and saved plots." : "Create a free account to save favorites and post your own plots."}</p>
-        <ul><li>Save plots and compare later</li><li>Post your property free</li><li>Get direct calls and WhatsApp enquiries</li></ul>
+        <p>{isLogin ? "Sign in to manage your listings and enquiries." : "Create an account to post your own plots."}</p>
+        <ul><li>Save plots and compare later</li><li>Post your property in minutes</li><li>Get direct calls and WhatsApp enquiries</li></ul>
       </aside>
       <div className="auth-main"><div className="auth-card">
         <div className="seg" role="tablist" aria-label="Sign in or create account" style={{ margin: "0 0 20px" }}>

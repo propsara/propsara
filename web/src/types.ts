@@ -10,7 +10,7 @@ export interface Poster { accountType: AccountType; id: number; name: string; em
 export interface Plot {
   poster?: Poster | null;
   /** The dealer or owner to contact for this plot, or null to use the SaraProps team. */
-  contact?: { name: string; accountType: AccountType; phone: string } | null;
+  contact?: { id: number; name: string; accountType: AccountType; phone: string | null; phoneHint: string; limited?: boolean } | null;
   id: number;
   ownerId: number | null;
   plotCode: string;
@@ -43,6 +43,9 @@ export interface Plot {
   verifiedDocs: Partial<Record<DocKey, boolean>>;
   coverPhotoId: number | null;
   photoCount: number;
+  views?: number;
+  bumpedAt?: string | null;
+  enquiryCount?: number;
   photoIds?: number[];
   fairPrice: FairPrice | null;
   priceDrop: PriceDrop | null;
@@ -50,7 +53,7 @@ export interface Plot {
 }
 
 export interface PlotPage { items: Plot[]; total: number; page: number; limit: number }
-export interface Meta { total: number; avgPricePerSqYd: number; villages: { name: string; count: number; avgPricePerSqYd: number }[] }
+export interface Meta { total: number; sellers?: number; avgPricePerSqYd: number; villages: { name: string; count: number; avgPricePerSqYd: number }[] }
 export type AccountType = "dealer" | "owner";
 export const ACCOUNT_LABEL: Record<AccountType, string> = { dealer: "Dealer", owner: "Owner" };
 export interface User { id: number; name: string; email: string; role: "user" | "admin"; emailVerified: boolean; phone: string; phoneVerified: boolean; accountType: AccountType }
@@ -71,7 +74,6 @@ export const DOC_LABELS: Record<DocKey, string> = {
 };
 export const DOC_KEYS = Object.keys(DOC_LABELS) as DocKey[];
 
-export interface SavedSearch { id: number; name: string; phone: string; newCount: number; query: Record<string, string | number | undefined> }
 
 export interface ApcrdaPlot {
   plotCode: string; plotNo: number | null; category: string | null; village: string | null;

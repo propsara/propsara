@@ -91,6 +91,14 @@ ALTER TABLE plots ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
 -- Whether a listing is on the market, separate from review status: active, inactive (hidden by the seller) or sold.
 ALTER TABLE plots ADD COLUMN IF NOT EXISTS availability TEXT NOT NULL DEFAULT 'active';
 ALTER TABLE plots ADD COLUMN IF NOT EXISTS sold_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS contact_views (
+  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  seller_id INT NOT NULL,
+  day DATE NOT NULL DEFAULT CURRENT_DATE,
+  PRIMARY KEY (user_id, seller_id, day)
+);
+ALTER TABLE plots ADD COLUMN IF NOT EXISTS views INT NOT NULL DEFAULT 0;
+ALTER TABLE plots ADD COLUMN IF NOT EXISTS bumped_at TIMESTAMPTZ;
 -- Owners can keep the plot number private from everyone except themselves and admins.
 ALTER TABLE plots ADD COLUMN IF NOT EXISTS hide_plot_code BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE plots ADD COLUMN IF NOT EXISTS approval_authority TEXT NOT NULL DEFAULT '';
@@ -172,9 +180,25 @@ CREATE TABLE IF NOT EXISTS buyer_requirements (
   budget_max BIGINT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- The seller's follow-up on an enquiry: where it stands and a private note.
+ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'new';
+ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT '';
+ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+-- Browser push subscriptions, one per browser.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  endpoint TEXT PRIMARY KEY,
+  user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 -- When the person agreed to be contacted about the enquiry.
 ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS consent_at TIMESTAMPTZ;
 ALTER TABLE buyer_requirements ADD COLUMN IF NOT EXISTS consent_at TIMESTAMPTZ;
+-- A lead is either a written enquiry or a signed-in buyer who revealed the seller's number ('view'). One view lead per buyer and plot.
+ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'enquiry';
+ALTER TABLE enquiries ADD COLUMN IF NOT EXISTS user_id INT REFERENCES users(id) ON DELETE SET NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS enquiries_view_once ON enquiries(user_id, plot_id) WHERE source = 'view';
 `;
 
 export async function migrate(db: Db): Promise<void> {

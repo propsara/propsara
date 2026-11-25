@@ -814,6 +814,31 @@ test("dealers hide the plot number by default, owners and admins show it, and an
   assert.equal(shown.body.hidePlotCode, false);
 });
 
+test("a buyer who views a seller's number becomes a lead; a written enquiry replaces it", async () => {
+  const admin = await adminToken();
+  const seller = await call("POST", "/auth/register", { name: "Lead Seller", password: "password123", phone: "98765 66701" });
+  const buyer = await call("POST", "/auth/register", { name: "Lead Buyer", password: "password123", phone: "98765 66702" });
+  const sp = (await call("POST", "/plots", mk({ title: "Lead plot", plotCode: "" }), seller.body.token)).body;
+  await call("PATCH", `/admin/plots/${sp.id}/status`, { status: "approved" }, admin);
+  const inbox = async () => (await call("GET", "/my/enquiries", undefined, seller.body.token)).body;
+
+  await call("GET", `/plots/${sp.id}`); // signed out: nothing recorded
+  await call("GET", `/plots/${sp.id}`, undefined, seller.body.token); // the owner: nothing recorded
+  assert.equal((await inbox()).length, 0);
+
+  assert.ok((await call("GET", `/plots/${sp.id}`, undefined, buyer.body.token)).body.contact.phone);
+  await call("GET", `/plots/${sp.id}`, undefined, buyer.body.token); // again: still one lead
+  let leads = await inbox();
+  assert.equal(leads.length, 1);
+  assert.deepEqual([leads[0].source, leads[0].name, leads[0].phone, leads[0].message], ["view", "Lead Buyer", buyer.body.user.phone, ""]);
+  assert.equal((await call("PATCH", `/my/enquiries/${leads[0].id}`, { status: "contacted", note: "Called" }, seller.body.token)).status, 200);
+
+  // The buyer then writes a message with the same number: one entry, now a normal enquiry.
+  assert.equal((await call("POST", "/enquiries", { plotId: sp.id, name: "Lead Buyer", phone: buyer.body.user.phone, message: "Corner plot?", consent: true })).status, 201);
+  leads = await inbox();
+  assert.deepEqual(leads.map((l: any) => [l.source, l.message]), [["enquiry", "Corner plot?"]]);
+});
+
 test("an enquiry about a plot goes to the dealer or owner who posted it", async () => {
   const admin = await adminToken();
   const seller = await call("POST", "/auth/register", { name: "Sela", email: "sela@test.local", password: "password123", phone: "98765 66601" });
@@ -846,6 +871,57 @@ test("an enquiry about a plot goes to the dealer or owner who posted it", async 
   assert.equal(mineSela[0].plotTitle, "Sela plot");
   assert.deepEqual((await call("GET", "/my/enquiries", undefined, noMail.body.token)).body.map((e: any) => e.name), ["Buyer Two"]);
   assert.equal((await call("GET", "/my/enquiries")).status, 401);
+
+  // Follow-up: the seller sets a status and a note; nobody else can.
+  const enqId = mineSela[0].id;
+  assert.equal(mineSela[0].status, "new");
+  const upd = await call("PATCH", `/my/enquiries/${enqId}`, { status: "visit", note: "Coming Sunday" }, seller.body.token);
+  assert.deepEqual([upd.body.status, upd.body.note], ["visit", "Coming Sunday"]);
+  assert.equal((await call("PATCH", `/my/enquiries/${enqId}`, { status: "closed" }, noMail.body.token)).status, 404, "not their enquiry");
+  assert.equal((await call("PATCH", `/my/enquiries/${enqId}`, { status: "bogus" }, seller.body.token)).status, 400);
+  assert.equal((await call("GET", "/my/enquiries", undefined, seller.body.token)).body[0].status, "visit");
+
+  // A seller's number is hidden from signed-out visitors, shown to signed-in ones.
+  await db.query("UPDATE users SET phone_verified = true WHERE id = $1", [seller.body.user.id]);
+  const anon = (await call("GET", `/plots/${sellerPlot.id}`)).body.contact;
+  assert.equal(anon.phone, null); assert.match(anon.phoneHint, /\u2022/);
+  assert.equal((await call("GET", `/plots/${sellerPlot.id}`, undefined, noMail.body.token)).body.contact.phone, seller.body.user.phone);
+
+  // The seller's public page: live plots only, no contact details.
+  const page = (await call("GET", `/sellers/${seller.body.user.id}`)).body;
+  assert.equal(page.name, seller.body.user.name);
+  assert.equal(page.plots.some((x: any) => x.id === sellerPlot.id), true);
+  assert.equal(JSON.stringify(page).includes(seller.body.user.phone), false);
+  assert.equal((await call("GET", "/sellers/999999")).status, 404);
+  assert.equal((await call("GET", "/push/key")).body.enabled, false);
+  // Views count buyers, not the owner. Bump moves a live listing to the top, once a week.
+  await call("GET", `/plots/${sellerPlot.id}`); await call("GET", `/plots/${sellerPlot.id}`, undefined, seller.body.token);
+  await new Promise((r) => setTimeout(r, 50));
+  const mineNow = (await call("GET", "/my/plots", undefined, seller.body.token)).body.find((x: any) => x.id === sellerPlot.id);
+  assert.ok(mineNow.views >= 1 && mineNow.enquiryCount >= 1);
+  assert.equal((await call("POST", `/plots/${sellerPlot.id}/bump`, {}, noMail.body.token)).status, 403);
+  await db.query("UPDATE plots SET created_at = now() - interval '10 days' WHERE id = $1", [sellerPlot.id]);
+  assert.ok((await call("POST", `/plots/${sellerPlot.id}/bump`, {}, seller.body.token)).body.bumpedAt);
+  assert.equal((await call("POST", `/plots/${sellerPlot.id}/bump`, {}, seller.body.token)).status, 429, "only once a week");
+  assert.equal(typeof (await call("GET", "/meta")).body.sellers, "number");
+  // Seller numbers are metered per account: past the daily quota the number stays hidden.
+  const capped = createApp(db, { ...cfg, contactViewsPerDay: 1 }, { mailer });
+  const sv = await new Promise<import("node:http").Server>((ok) => { const x = capped.listen(0, () => ok(x)); });
+  const cbase = `http://127.0.0.1:${(sv.address() as any).port}/api`;
+  const get = async (id: number) => (await (await fetch(`${cbase}/plots/${id}`, { headers: { authorization: `Bearer ${noMail.body.token}` } })).json()) as any;
+  assert.equal((await get(sellerPlot.id)).contact.phone, seller.body.user.phone, "the first number is shown");
+  const other = (await call("GET", "/plots?limit=20")).body.items.find((x: any) => x.ownerId && x.ownerId !== seller.body.user.id && x.ownerId !== noMail.body.user.id);
+  try { if (other) { const r = await get(other.id); if (r.contact) assert.equal(r.contact.limited, true, "the second one is over the quota"); } } finally { sv.close(); sv.closeAllConnections(); }
+  // Bots are turned away, and a deep page number is refused.
+  const botApp = createApp(db, { ...cfg, rateLimit: true }, { mailer });
+  const bs = await new Promise<import("node:http").Server>((ok) => { const x = botApp.listen(0, () => ok(x)); });
+  const bb = `http://127.0.0.1:${(bs.address() as any).port}/api`;
+  assert.equal((await fetch(`${bb}/plots`, { headers: { "user-agent": "Mozilla/5.0 (compatible; GPTBot/1.0)" } })).status, 403);
+  assert.equal((await fetch(`${bb}/plots`, { headers: { "user-agent": "python-requests/2.31" } })).status, 403);
+  assert.equal((await fetch(`${bb}/plots`, { headers: { "user-agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/126 Safari/537.36" } })).status, 200);
+  assert.equal((await fetch(`${bb}/health`, { headers: { "user-agent": "curl/8" } })).status, 200);
+  bs.close(); bs.closeAllConnections();
+  assert.equal((await call("GET", "/plots?page=500")).status, 400);
   // The admin dashboard still lists everything.
   const all = (await call("GET", "/admin/enquiries", undefined, admin)).body.map((e: any) => e.name);
   for (const n of ["Buyer One", "Buyer Two", "Buyer Three"]) assert.equal(all.includes(n), true);
