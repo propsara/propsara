@@ -85,15 +85,6 @@ export function stateOf(p: Pick<Plot, "status" | "availability">): { key: Filter
   if (p.status === "rejected") return { key: "rejected", label: "Rejected" };
   return p.availability === "inactive" ? { key: "inactive", label: "Inactive" } : { key: "live", label: "Live" };
 }
-/** The one most useful thing a seller can still add to a listing, or "" when it is complete. */
-function tip(p: Plot): string {
-  if (p.photoCount === 0) return "Listings with photos get noticed first. Add a photo.";
-  if (p.photoCount < 3) return `Add ${3 - p.photoCount} more photo${3 - p.photoCount === 1 ? "" : "s"} so buyers can see the plot.`;
-  if (!p.plotCode) return "Add the APCRDA plot code so buyers can trust the details.";
-  if (p.description.trim().length < 60) return "Add a short description: roads, corner plot, distance to the main road.";
-  if (!Object.keys(p.docs ?? {}).length) return "Tick the documents you have. Buyers ask for them.";
-  return "";
-}
 /** When a listing can next be moved to the top, or null if it can be now. Once every 7 days. */
 function bumpAvailable(p: Plot): string | null {
   const next = new Date(p.bumpedAt ?? p.createdAt).getTime() + 7 * 86_400_000;
@@ -171,7 +162,6 @@ export function ListingsPanel({ plots, enquiries }: { plots: Res<Plot[]>; enquir
                   {st.key !== "review" && st.key !== "rejected" && <div><dt><T>Views</T></dt><dd>{p.views ?? 0}</dd></div>}
                   <div><dt><T>Enquiries</T></dt><dd>{e ? <>{e.n} <span className="muted tiny">· last {day(e.last)}</span></> : <span className="muted">None yet</span>}</dd></div>
                 </dl>
-                {st.key === "live" && tip(p) && <p className="lc-tip"><span aria-hidden="true">💡</span> {tip(p)} <Link to={`/my-listings/${p.id}/edit`}><T>Edit listing</T></Link></p>}
                 {st.key === "review" && <p className="tiny muted" style={{ margin: 0 }}>Our team is reviewing this listing. It goes live once approved.</p>}
                 {st.key === "rejected" && <p className="tiny" style={{ margin: 0, color: "#842029" }}>This listing wasn't approved. Edit it and it goes back for review.</p>}
               </div>
