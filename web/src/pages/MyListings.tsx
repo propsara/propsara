@@ -85,11 +85,6 @@ export function stateOf(p: Pick<Plot, "status" | "availability">): { key: Filter
   if (p.status === "rejected") return { key: "rejected", label: "Rejected" };
   return p.availability === "inactive" ? { key: "inactive", label: "Inactive" } : { key: "live", label: "Live" };
 }
-/** When a listing can next be moved to the top, or null if it can be now. Once every 7 days. */
-function bumpAvailable(p: Plot): string | null {
-  const next = new Date(p.bumpedAt ?? p.createdAt).getTime() + 7 * 86_400_000;
-  return Date.now() < next ? new Date(next).toISOString() : null;
-}
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
 
 export function ListingsPanel({ plots, enquiries }: { plots: Res<Plot[]>; enquiries?: Enq[] }) {
@@ -105,11 +100,6 @@ export function ListingsPanel({ plots, enquiries }: { plots: Res<Plot[]>; enquir
     if (availability === "sold" && !confirm(`Mark "${p.title}" as sold? It will be taken off the site.`)) return;
     setBusyId(p.id); setErr("");
     try { await api("PATCH", `/plots/${p.id}/availability`, { availability }); reload(); } catch (x) { setErr(errorText(x)); }
-    setBusyId(null);
-  }
-  async function bump(p: Plot) {
-    setBusyId(p.id); setErr("");
-    try { await api("POST", `/plots/${p.id}/bump`, {}); reload(); } catch (x) { setErr(errorText(x)); }
     setBusyId(null);
   }
   const none = noRecords(error);
@@ -171,7 +161,6 @@ export function ListingsPanel({ plots, enquiries }: { plots: Res<Plot[]>; enquir
                 {st.key === "sold"
                   ? <button className="btn alt sm" disabled={busy} onClick={() => setAvailability(p, "active")}><T>Relist</T></button>
                   : (<>
-                    {st.key === "live" && (() => { const next = bumpAvailable(p); return <button className="btn alt sm" disabled={busy || !!next} title={next ? `Available again on ${day(next)}` : "Show this listing at the top of the newest plots"} onClick={() => bump(p)}>↑ Move to top</button>; })()}
                     <button className="btn alt sm" disabled={busy} onClick={() => setAvailability(p, st.key === "inactive" ? "active" : "inactive")}>{st.key === "inactive" ? "Make active" : "Make inactive"}</button>
                     <button className="btn navy sm" disabled={busy} onClick={() => setAvailability(p, "sold")}><T>Mark as sold</T></button>
                   </>)}

@@ -44,7 +44,6 @@ export interface Plot {
   coverPhotoId: number | null;
   photoCount: number;
   views?: number;
-  bumpedAt?: string | null;
   enquiryCount?: number;
   photoIds?: number[];
   fairPrice: FairPrice | null;

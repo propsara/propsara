@@ -14,7 +14,6 @@ export const APPROVALS = ["", "CRDA", "DTCP", "RERA", "Gram Panchayat", "Other"]
 /** Documents a buyer should ask for. Sellers declare them; only an admin can mark them verified. */
 export const DOC_KEYS = ["ec", "saleDeed", "passbook", "layoutApproval", "taxReceipt", "adangal"] as const;
 export const MAX_PHOTOS = 8;
-export const BUMP_DAYS = 7;
 
 const docFlags = z.object({
   ec: z.boolean().optional(), saleDeed: z.boolean().optional(), passbook: z.boolean().optional(),
@@ -71,7 +70,7 @@ export async function posters(db: Db, ownerIds: (number | null)[]) {
 }
 
 export const COLS = `id, owner_id, plot_code, title, village, type, facing, size_sq_yd, price_per_sq_yd,
-  (size_sq_yd::bigint * price_per_sq_yd)::float8 AS total_price, landmark, lat, lng, description, status, availability, sold_at, views, bumped_at, badge, created_at, approved_at,
+  (size_sq_yd::bigint * price_per_sq_yd)::float8 AS total_price, landmark, lat, lng, description, status, availability, sold_at, views, badge, created_at, approved_at,
   hide_plot_code, approval_authority, approval_number, docs, verified_owner, verified_approval, verified_docs,
   (SELECT ph.id FROM plot_photos ph WHERE ph.plot_id = plots.id ORDER BY ph.position, ph.id LIMIT 1) AS cover_photo_id,
   (SELECT count(*)::int FROM plot_photos ph WHERE ph.plot_id = plots.id) AS photo_count`;
@@ -96,7 +95,6 @@ export const toPlot = (r: any) => ({
   availability: r.availability ?? "active",
   soldAt: r.sold_at ?? null,
   views: r.views ?? 0,
-  bumpedAt: r.bumped_at ?? null,
   badge: r.badge,
   createdAt: r.created_at,
   approvedAt: r.approved_at,
@@ -170,7 +168,7 @@ export function plotsRouter(db: Db, cfg: Config) {
     const { conds, params } = buildWhere(q);
     const where = conds.join(" AND ");
     const order = q.sort === "lo" ? "size_sq_yd::bigint * price_per_sq_yd ASC"
-      : q.sort === "hi" ? "size_sq_yd::bigint * price_per_sq_yd DESC" : "GREATEST(created_at, COALESCE(bumped_at, created_at)) DESC, id DESC";
+      : q.sort === "hi" ? "size_sq_yd::bigint * price_per_sq_yd DESC" : "created_at DESC, id DESC";
     const total = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM plots WHERE ${where}`, params);
     const rows = await db.query(
       `SELECT ${COLS} FROM plots WHERE ${where} ORDER BY ${order} LIMIT ${q.limit} OFFSET ${(q.page - 1) * q.limit}`, params);
@@ -337,19 +335,6 @@ export function plotsRouter(db: Db, cfg: Config) {
     await ownedPlot(req, id);
     const { rows } = await db.query(
       `UPDATE plots SET availability = $2, sold_at = CASE WHEN $2 = 'sold' THEN now() ELSE NULL END WHERE id = $1 RETURNING ${COLS}`, [id, availability]);
-    res.json(toPlot(rows[0]));
-  });
-
-  // Brings a live listing back to the top of "newest". Once a week per listing.
-  r.post("/plots/:id/bump", requireAuth, async (req, res) => {
-    const id = parseId(req.params.id);
-    await ownedPlot(req, id);
-    const cur = (await db.query("SELECT status, availability, bumped_at, created_at FROM plots WHERE id = $1", [id])).rows[0];
-    if (cur.status !== "approved" || cur.availability !== "active") throw new HttpError(409, "Only live listings can be moved to the top.");
-    const last = new Date(cur.bumped_at ?? cur.created_at).getTime();
-    const next = last + BUMP_DAYS * 86_400_000;
-    if (Date.now() < next) throw new HttpError(429, `You can move this listing to the top again on ${new Date(next).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}.`);
-    const { rows } = await db.query(`UPDATE plots SET bumped_at = now() WHERE id = $1 RETURNING ${COLS}`, [id]);
     res.json(toPlot(rows[0]));
   });
 

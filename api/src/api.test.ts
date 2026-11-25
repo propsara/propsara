@@ -894,15 +894,11 @@ test("an enquiry about a plot goes to the dealer or owner who posted it", async 
   assert.equal(JSON.stringify(page).includes(seller.body.user.phone), false);
   assert.equal((await call("GET", "/sellers/999999")).status, 404);
   assert.equal((await call("GET", "/push/key")).body.enabled, false);
-  // Views count buyers, not the owner. Bump moves a live listing to the top, once a week.
+  // Views count buyers, not the owner.
   await call("GET", `/plots/${sellerPlot.id}`); await call("GET", `/plots/${sellerPlot.id}`, undefined, seller.body.token);
   await new Promise((r) => setTimeout(r, 50));
   const mineNow = (await call("GET", "/my/plots", undefined, seller.body.token)).body.find((x: any) => x.id === sellerPlot.id);
   assert.ok(mineNow.views >= 1 && mineNow.enquiryCount >= 1);
-  assert.equal((await call("POST", `/plots/${sellerPlot.id}/bump`, {}, noMail.body.token)).status, 403);
-  await db.query("UPDATE plots SET created_at = now() - interval '10 days' WHERE id = $1", [sellerPlot.id]);
-  assert.ok((await call("POST", `/plots/${sellerPlot.id}/bump`, {}, seller.body.token)).body.bumpedAt);
-  assert.equal((await call("POST", `/plots/${sellerPlot.id}/bump`, {}, seller.body.token)).status, 429, "only once a week");
   assert.equal(typeof (await call("GET", "/meta")).body.sellers, "number");
   // Bots are turned away, and a deep page number is refused.
   const botApp = createApp(db, { ...cfg, rateLimit: true }, { mailer });
