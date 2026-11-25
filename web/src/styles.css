@@ -289,14 +289,15 @@ body.fullmap footer.site{display:none}
 /* Property page (Redfin-style): sub-menu, photo mosaic, cards and a sticky contact column */
 .detail{background:var(--bg);padding-bottom:40px}
 .subnav{position:sticky;top:68px;z-index:900;background:var(--surface);border-bottom:1px solid var(--line)}
-.subnav-in{display:flex;align-items:center;gap:6px;padding:0 clamp(12px,2vw,32px);overflow-x:auto;white-space:nowrap}
+.subnav-in{display:flex;align-items:center;gap:6px;padding:0 clamp(12px,2vw,32px)}
+.subnav-links{display:flex;align-items:center;gap:6px;flex:1;min-width:0;overflow-x:auto;white-space:nowrap;scrollbar-width:none}.subnav-links::-webkit-scrollbar{display:none}
 .subnav a{padding:16px 14px;font-weight:600;color:var(--muted);border-bottom:3px solid transparent}
 .subnav a.on,.subnav a:hover{color:var(--fg);border-bottom-color:var(--brand)}
 .subnav .spacer{flex:1}
 .tool{display:inline-flex;gap:6px;align-items:center;background:none;border:0;color:var(--muted);font:inherit;font-weight:600;padding:14px 12px;cursor:pointer;border-radius:10px}
 .tool:hover{color:var(--fg);background:var(--bg2)}
-.share-menu{left:auto;right:0;width:220px}
-.share-menu .btn{width:100%;justify-content:center}
+.share-menu{left:auto;right:0;width:min(250px,92vw)}
+.share-menu .btn{width:100%;justify-content:center;gap:8px;white-space:nowrap}
 .mosaic-wrap{position:relative;margin:14px 0 22px}
 .mosaic{display:grid;gap:8px;height:clamp(260px,42vw,560px);border-radius:var(--r);overflow:hidden;grid-template-columns:2fr 1fr 1fr;grid-template-rows:1fr 1fr}
 .mosaic .tile{position:relative;padding:0;border:0;background:var(--bg2);cursor:pointer;overflow:hidden;min-height:0}
@@ -609,3 +610,5 @@ table.plots-admin td{vertical-align:top}
 .sell-slim .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:14px;padding-bottom:14px}
 
 .quicknote{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.quicknote label{font-size:.82rem;font-weight:600;text-transform:none;letter-spacing:0}.qn-row{display:flex;gap:8px;margin-top:6px}.qn-row input{flex:1;min-width:0}
+.share-wa{flex:none;margin:8px 0;white-space:nowrap}@media(max-width:600px){.share-wa{padding-inline:10px}}
+.subnav a.share-wa,.subnav a.share-wa:hover{border-bottom:0;padding-block:9px;color:#fff}

@@ -158,14 +158,14 @@ export default function PlotDetail() {
 
   return (
     <div className="detail">
-      <nav className="subnav" aria-label="On this page"><div className="subnav-in">
+      <nav className="subnav" aria-label="On this page"><div className="subnav-in"><div className="subnav-links">
         <button type="button" className="tool back" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/search"))}><Icon name="back" size={17} /> Back</button>
         <a href="#overview" className="on"><T>Overview</T></a>
         <a href="#details"><T>Plot details</T></a>
         <a href="#price"><T>Price</T></a>
         {official.data && <a href="#official"><T>APCRDA record</T></a>}
         {p.lat != null && p.lng != null && <a href="#location"><T>Location</T></a>}
-        <span className="spacer" />
+        </div>
         <Share title={p.title} text={shareText} />
       </div></nav>
 
