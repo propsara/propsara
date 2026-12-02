@@ -77,8 +77,8 @@ export default function Search() {
               </div>
             </div>}
           </div>
+          {data && <div className="plot-count" aria-live="polite"><b>{data.total}</b> <T>{data.total === 1 ? "plot" : "plots"}</T>{data.items.length < data.total && <span className="muted"> · first {data.items.length}</span>}</div>}
         </div>
-        {data && <div className="mapbar-row"><span className="count" style={{ marginLeft: 0 }}><b>{data.total}</b> <T>{data.total === 1 ? "plot" : "plots"}</T>{data.items.length < data.total ? ` · showing first ${data.items.length}` : ""}</span></div>}
       </div>
       {!data ? <div className="wrap"><Loading error={error} /></div> : (
         <div className="mapsplit">

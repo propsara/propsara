@@ -264,12 +264,14 @@ fieldset.docs legend{font-size:.76rem;font-weight:700;letter-spacing:.04em;text-
 body.fullmap footer.site{display:none}
 .mapapp{height:calc(100vh - 66px);height:calc(100dvh - 66px);display:flex;flex-direction:column;background:var(--bg)}
 .mapbar{padding:10px clamp(12px,1.5vw,24px);background:var(--surface);border-bottom:1px solid var(--line);display:grid;gap:8px}
-.filters.compact{grid-template-columns:repeat(3,minmax(120px,200px)) auto auto;gap:8px;justify-content:start}
+.filters.compact{grid-template-columns:repeat(3,minmax(120px,200px)) auto auto auto;gap:8px;justify-content:start}
 .filters.compact .clear-filters{display:flex;align-items:flex-end}
+.filters.compact .plot-count{align-self:end;min-height:38px;display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:.95rem;color:var(--muted)}
+.filters.compact .plot-count b{color:var(--fg);font-size:1.05rem}
 .pop{position:relative}
 .pop-panel{position:absolute;top:calc(100% + 8px);left:0;z-index:1200;width:min(320px,92vw);background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow-lg);padding:14px;display:grid;gap:10px}
 .pop-actions{display:flex;justify-content:space-between;gap:8px;margin-top:4px}
-@media(max-width:700px){.filters.compact{grid-template-columns:1fr 1fr}}
+@media(max-width:700px){.filters.compact{grid-template-columns:1fr 1fr}.filters.compact .plot-count{grid-column:1/-1;min-height:0}}
 .filters.compact label{font-size:.68rem;margin-bottom:2px}
 .filters.compact input,.filters.compact select{padding:7px 10px;font-size:.88rem}
 .filters.compact .btn{padding:8px 12px}
