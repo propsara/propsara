@@ -58,7 +58,12 @@ export const ACCOUNT_LABEL: Record<AccountType, string> = { dealer: "Dealer", ow
 export interface User { id: number; name: string; email: string; role: "user" | "admin"; emailVerified: boolean; phone: string; phoneVerified: boolean; accountType: AccountType }
 export type PlotInput = Pick<Plot, "approvalAuthority" | "approvalNumber" | "docs" | "title" | "plotCode" | "hidePlotCode" | "village" | "type" | "facing" | "sizeSqYd" | "pricePerSqYd" | "landmark" | "lat" | "lng" | "description">;
 
-export const FACINGS = ["East", "West", "North", "South", "North-East", "North-West", "South-East", "South-West"];
+export const FACINGS = [
+  "East", "West", "North", "South",
+  "North-East", "North-West", "South-East", "South-West", "North-South", "East-West",
+  "North-South-East", "North-South-West", "North-East-West", "South-East-West",
+  "North-South-East-West",
+];
 
 export const inr = (n: number) => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr` : `₹${(n / 1e5).toFixed(1)} L`);
 

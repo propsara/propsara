@@ -1,7 +1,31 @@
 import { z } from "zod";
 
 export const TYPES = ["Residential", "Commercial"] as const;
-export const FACINGS = ["East", "West", "North", "South", "North-East", "North-West", "South-East", "South-West"] as const;
+/** The sides a plot can face: one, a corner, roads on opposite sides, or three or four sides. Sides are always written North, South, East, West in that order. */
+export const FACINGS = [
+  "East", "West", "North", "South",
+  "North-East", "North-West", "South-East", "South-West", "North-South", "East-West",
+  "North-South-East", "North-South-West", "North-East-West", "South-East-West",
+  "North-South-East-West",
+] as [string, ...string[]];
+
+const SIDE_ORDER = ["North", "South", "East", "West"];
+const SIDE_ALIASES: Record<string, string> = { N: "North", S: "South", E: "East", W: "West", EST: "East" };
+
+/** "EAST-SOUTH", "w/s" or "East, North, South" as one of FACINGS ("South-East", "South-West", "North-South-East"), or null. */
+export function normalizeFacing(raw: string): string | null {
+  const parts = raw.trim().split(/[^A-Za-z]+/).filter(Boolean);
+  if (!parts.length) return null;
+  const sides = new Set<string>();
+  for (const part of parts) {
+    const word = part.toUpperCase();
+    const side = SIDE_ALIASES[word] ?? SIDE_ORDER.find((d) => d.toUpperCase() === word);
+    if (!side) return null;
+    sides.add(side);
+  }
+  const facing = SIDE_ORDER.filter((d) => sides.has(d)).join("-");
+  return FACINGS.includes(facing) ? facing : null;
+}
 
 /** Filters shared by the plot list and saved searches. */
 export const filterFields = {

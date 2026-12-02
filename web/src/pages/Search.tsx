@@ -46,6 +46,8 @@ export default function Search() {
   };
   const val = (k: string) => sp.get(k) ?? "";
   const extra = ["minSize", "maxSize", "maxPrice", "sort"].filter((k) => sp.get(k)).length;
+  const filtered = KEYS.some((k) => sp.get(k));
+  const clear = () => { setFirst(true); setBounds(null); setSp({}, { replace: true }); setMore(false); };
 
   return (
     <div className="mapapp">
@@ -57,6 +59,7 @@ export default function Search() {
             <option value=""><T>Any</T></option>{meta.data?.villages.map((v) => <option key={v.name}>{v.name}</option>)}</select></div>
           <div><label htmlFor="b-face"><T>Facing</T></label><select id="b-face" value={val("facing")} onChange={(e) => set("facing", e.target.value)}>
             <option value=""><T>Any</T></option>{FACINGS.map((f) => <option key={f}>{f}</option>)}</select></div>
+          {filtered && <div className="clear-filters"><button type="button" className="btn alt" onClick={clear}><Icon name="close" size={16} /> <T>Clear filters</T></button></div>}
           <div className="pop" ref={popRef}>
             <button type="button" className="btn alt" aria-expanded={more} aria-haspopup="dialog" onClick={() => setMore(!more)}><Icon name="sliders" size={16} /> Filters{extra ? ` (${extra})` : ""}</button>
             {more && <div className="pop-panel" role="dialog" aria-label="More filters">
@@ -69,12 +72,13 @@ export default function Search() {
               <div><label htmlFor="b-sort"><T>Sort</T></label><select id="b-sort" value={val("sort")} onChange={(e) => set("sort", e.target.value)}>
                 <option value=""><T>Newest</T></option><option value="lo"><T>Price: low to high</T></option><option value="hi"><T>Price: high to low</T></option></select></div>
               <div className="pop-actions">
-                <button type="button" className="btn alt sm" onClick={() => { setFirst(true); setSp({}, { replace: true }); setMore(false); }}><T>Clear all</T></button>
+                <button type="button" className="btn alt sm" onClick={clear}><T>Clear all</T></button>
                 <button type="button" className="btn sm" onClick={() => setMore(false)}><T>Done</T></button>
               </div>
             </div>}
           </div>
         </div>
+        {data && <div className="mapbar-row"><span className="count" style={{ marginLeft: 0 }}><b>{data.total}</b> <T>{data.total === 1 ? "plot" : "plots"}</T>{data.items.length < data.total ? ` · showing first ${data.items.length}` : ""}</span></div>}
       </div>
       {!data ? <div className="wrap"><Loading error={error} /></div> : (
         <div className="mapsplit">

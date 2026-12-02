@@ -30,7 +30,7 @@ const TE: Record<string, string> = {
   "Can't find the right plot? Tell us what you need and we'll match it.": "సరైన ప్లాట్ దొరకలేదా? మీకు ఏం కావాలో చెప్పండి, మేము సరిపోల్చి చూపిస్తాం.", "Buy smarter": "తెలివిగా కొనండి",
   "Under ₹25L": "₹25L లోపు", "Under ₹50L": "₹50L లోపు", "Under ₹1 Cr": "₹1 కోట్ లోపు",
   // Search
-  "Get alerts for this search": "ఈ శోధనకు అలర్ట్‌లు పొందండి", "Any": "ఏదైనా", "Cancel": "రద్దు", "Clear all": "అన్నీ క్లియర్ చేయండి", "Commercial": "వాణిజ్య",
+  "Get alerts for this search": "ఈ శోధనకు అలర్ట్‌లు పొందండి", "Any": "ఏదైనా", "Cancel": "రద్దు", "Clear all": "అన్నీ క్లియర్ చేయండి", "Clear filters": "ఫిల్టర్లు క్లియర్ చేయండి", "plot": "ప్లాట్", "plots": "ప్లాట్లు", "Commercial": "వాణిజ్య",
   "Residential": "నివాస", "Done": "పూర్తి", "Facing": "దిశ", "Location": "ప్రాంతం", "Manage alerts": "అలర్ట్‌లను నిర్వహించండి", "Max price": "గరిష్ట ధర",
   "Max size (sq.yd)": "గరిష్ట విస్తీర్ణం (చ.గ.)", "Min size (sq.yd)": "కనిష్ట విస్తీర్ణం (చ.గ.)", "Name": "పేరు", "Newest": "కొత్తవి",
   "No plots match. Try clearing a filter.": "సరిపోలే ప్లాట్లు లేవు. ఫిల్టర్ తొలగించి చూడండి.", "Price: high to low": "ధర: ఎక్కువ నుండి తక్కువ",
