@@ -1,6 +1,6 @@
 // Set VITE_WHATSAPP (country code + number, no "+") and VITE_PHONE in web/.env.local
 export const SITE = {
-  name: "SaraProps",
+  name: "PropSara",
   /** Who people contact. Override with VITE_WHATSAPP, VITE_PHONE and VITE_EMAIL if this changes. */
   seller: "Saravest Properties",
   whatsapp: import.meta.env.VITE_WHATSAPP ?? "918247079331",

@@ -12,7 +12,7 @@ export function SizeUnits({ sqYd }: { sqYd: number }) {
 
 export const isVerified = (p: Pick<Plot, "verifiedOwner" | "verifiedApproval">) => p.verifiedOwner || p.verifiedApproval;
 
-/** Approval and document status. "Verified" appears only when SaraProps has checked it. */
+/** Approval and document status. "Verified" appears only when PropSara has checked it. */
 export function Trust({ plot: p }: { plot: Plot }) {
   const declared = DOC_KEYS.filter((k) => p.docs[k] || p.verifiedDocs[k]).length;
   return (
@@ -25,7 +25,7 @@ export function Trust({ plot: p }: { plot: Plot }) {
         <li className={p.verifiedApproval ? "ok" : p.approvalAuthority ? "maybe" : "no"}>
           {p.approvalAuthority ? (<>
             <b>{p.verifiedApproval ? "✔ " : ""}{p.approvalAuthority} approval{p.approvalNumber ? ` · No. ${p.approvalNumber}` : ""}</b>
-            <span>{p.verifiedApproval ? "Checked by SaraProps" : p.approvalAuthority === "CRDA" && !p.approvalNumber ? "LPS plot with a plot number, so CRDA approved by default. Approval number not yet checked" : "Declared by the seller, not yet verified"}</span>
+            <span>{p.verifiedApproval ? "Checked by PropSara" : p.approvalAuthority === "CRDA" && !p.approvalNumber ? "LPS plot with a plot number, so CRDA approved by default. Approval number not yet checked" : "Declared by the seller, not yet verified"}</span>
           </>) : <b>No approval details given</b>}
         </li>
       </ul>
@@ -36,7 +36,7 @@ export function Trust({ plot: p }: { plot: Plot }) {
           return (
             <li key={k} className={v ? "ok" : d ? "maybe" : "no"}>
               <b>{v ? "✔ " : ""}{DOC_LABELS[k]}</b>
-              <span>{v ? "Checked by SaraProps" : d ? "Seller says available" : "Not provided"}</span>
+              <span>{v ? "Checked by PropSara" : d ? "Seller says available" : "Not provided"}</span>
             </li>);
         })}
       </ul>

@@ -45,7 +45,7 @@ export function leadsRouter(db: Db, cfg: Config, mailer: Mailer) {
   r.post("/enquiries", limiter, async (req, res) => {
     const d = enquiryInput.parse(req.body);
     let plotLabel: string | undefined;
-    // An enquiry about a plot goes to the dealer or owner who posted it. Team-added plots and general messages go to the SaraProps team.
+    // An enquiry about a plot goes to the dealer or owner who posted it. Team-added plots and general messages go to the PropSara team.
     let seller: { email: string | null; verified: boolean } | null = null;
     let sellerId: number | null = null;
     if (d.plotId) {
@@ -63,7 +63,7 @@ export function leadsRouter(db: Db, cfg: Config, mailer: Mailer) {
     // The seller always sees it in their account; they also get an email when they have a verified address.
     if (!seller) await notifyLead(cfg, mailer, "enquiry", { name: d.name, phone: d.phone, plot: plotLabel, text: d.message });
     else if (seller.email && seller.verified) await notifyLead(cfg, mailer, "enquiry", { name: d.name, phone: d.phone, plot: plotLabel, text: d.message, forSeller: true }, seller.email);
-    if (sellerId != null) await notifyUser(db, cfg, sellerId, { title: "New enquiry on SaraProps", body: `${d.name} asked about ${plotLabel ?? "your plot"}`, url: "/account?tab=enquiries" });
+    if (sellerId != null) await notifyUser(db, cfg, sellerId, { title: "New enquiry on PropSara", body: `${d.name} asked about ${plotLabel ?? "your plot"}`, url: "/account?tab=enquiries" });
     res.status(201).json({ ok: true });
   });
 

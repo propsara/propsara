@@ -1,6 +1,6 @@
 {
-  "name": "SaraProps - Amaravati Plots",
-  "short_name": "SaraProps",
+  "name": "PropSara - Amaravati Plots",
+  "short_name": "PropSara",
   "description": "APCRDA LPS plots in Amaravati: search, compare and contact sellers.",
   "start_url": "/?source=pwa",
   "scope": "/",

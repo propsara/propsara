@@ -32,7 +32,7 @@ export function PriceCheck({ plot: p }: { plot: Plot }) {
       <p>₹{p.pricePerSqYd.toLocaleString("en-IN")} per sq.yd is <b>{verdict}</b> of ₹{f.medianPerSqYd.toLocaleString("en-IN")} per sq.yd for {f.basis}.</p>
       <div className="fairbar" aria-hidden="true"><span className="mid" /><span className="dot" style={{ left: `${pos}%` }} /></div>
       <div className="fairscale"><span>cheaper</span><span>typical</span><span>pricier</span></div>
-      <p className="muted" style={{ marginTop: 10 }}>Based on the asking prices of {f.comps} live listings on SaraProps, not on sale prices. A plot can be priced differently for good reasons, such as a corner, a wider road or a better location, so use this as a starting point for your questions.</p>
+      <p className="muted" style={{ marginTop: 10 }}>Based on the asking prices of {f.comps} live listings on PropSara, not on sale prices. A plot can be priced differently for good reasons, such as a corner, a wider road or a better location, so use this as a starting point for your questions.</p>
     </div>
   );
 }

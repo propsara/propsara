@@ -22,7 +22,7 @@ export default app;
 if (!process.env.VERCEL) {
   boot().then(({ cfg }) => {
     app.listen(cfg.port, () => {
-      console.log(`SaraProps API on http://localhost:${cfg.port} (${cfg.databaseUrl ? "Postgres" : "embedded PGlite"})`);
+      console.log(`PropSara API on http://localhost:${cfg.port} (${cfg.databaseUrl ? "Postgres" : "embedded PGlite"})`);
     });
   });
 }

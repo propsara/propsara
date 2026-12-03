@@ -42,7 +42,7 @@ export default function Admin() {
   const waText = (a: AlertRow) =>
     a.kind === "drop"
       ? `Hi ${a.userName}, good news: the price of a plot matching your "${a.searchName}" search just dropped. ${a.plot.title}, ${a.plot.village} (${a.plot.sizeSqYd} sq.yd, now ${inr(a.plot.totalPrice)}). ${a.note}. ${window.location.origin}/plots/${a.plot.id}`
-      : `Hi ${a.userName}, a new plot matching your "${a.searchName}" search is on SaraProps: ${a.plot.title}, ${a.plot.village} (${a.plot.sizeSqYd} sq.yd, ${inr(a.plot.totalPrice)}). ${window.location.origin}/plots/${a.plot.id}`;
+      : `Hi ${a.userName}, a new plot matching your "${a.searchName}" search is on PropSara: ${a.plot.title}, ${a.plot.village} (${a.plot.sizeSqYd} sq.yd, ${inr(a.plot.totalPrice)}). ${window.location.origin}/plots/${a.plot.id}`;
 
   const tabs: [Tab, string][] = [["pending", `Pending (${stats.data?.pending ?? "…"})`], ["approved", `Approved (${stats.data?.approved ?? "…"})`],
     ["rejected", "Rejected"], ["enquiries", `Enquiries (${stats.data?.enquiries ?? "…"})`], ["requirements", `Requirements (${stats.data?.requirements ?? "…"})`], ["alerts", `WhatsApp alerts (${stats.data?.alerts ?? "…"})`], ["users", "Users"]];

@@ -1,4 +1,4 @@
-# SaraProps
+# PropSara
 
 Plot and property listing site. Multi-page React app (`web/`) backed by an Express + Postgres API (`api/`).
 

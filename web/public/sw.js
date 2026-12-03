@@ -1,5 +1,5 @@
-/* SaraProps service worker: lets the site install as an app, opens the last page when offline, and shows push notifications. */
-const CACHE = "saraprops-v1";
+/* PropSara service worker: lets the site install as an app, opens the last page when offline, and shows push notifications. */
+const CACHE = "propsara-v1";
 
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.add("/")).catch(() => {})); self.skipWaiting(); });
 self.addEventListener("activate", (e) => {
@@ -17,7 +17,8 @@ self.addEventListener("fetch", (e) => {
   // Built files and icons: cached copy first, refreshed in the background.
   e.respondWith(caches.open(CACHE).then(async (c) => {
     const hit = await c.match(req);
-    const net = fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => hit);
+    // Offline with nothing cached: answer with a network error. respondWith needs a Response, never undefined.
+    const net = fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => hit ?? Response.error());
     return hit || net;
   }));
 });
@@ -25,8 +26,8 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { /* plain text */ }
-  e.waitUntil(self.registration.showNotification(d.title || "SaraProps", {
-    body: d.body || "", icon: "/icon-192.png", badge: "/icon-192.png", data: { url: d.url || "/account?tab=enquiries" }, tag: "saraprops-enquiry",
+  e.waitUntil(self.registration.showNotification(d.title || "PropSara", {
+    body: d.body || "", icon: "/icon-192.png", badge: "/icon-192.png", data: { url: d.url || "/account?tab=enquiries" }, tag: "propsara-enquiry",
   }));
 });
 

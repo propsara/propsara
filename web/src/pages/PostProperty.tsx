@@ -262,7 +262,7 @@ export function PostProperty() {
       <div className="post-head"><h1>Post property</h1>
         <p className="muted">Add your plot code to fill in the details automatically, or post without one. New listings are reviewed before they appear publicly.</p></div>
       {!user && <div className="alert ok" role="status" style={{ maxWidth: 1180, margin: "0 auto 16px" }}>Fill in your plot details now. We ask you to sign in or create an account only when you submit, and your details are kept.</div>}
-      <PlotForm onCancel={() => navigate(user ? "/account" : "/")} label={user ? "Submit for review" : "Continue to sign in"} note="Our team reviews every listing, usually before it goes live." withPhotos prefillCode={sp.get("code") ?? undefined} onSave={async (d, files) => {
+      <PlotForm onCancel={user ? () => navigate("/account") : undefined} label={user ? "Submit for review" : "Sign in to post your plot"} note={user ? "Our team reviews every listing, usually before it goes live." : "It only takes a moment, and your details are kept. Our team reviews every listing, usually before it goes live."} withPhotos prefillCode={sp.get("code") ?? undefined} onSave={async (d, files) => {
         const created = await api<Plot>("POST", "/plots", d);
         const failures = files.length ? await uploadAll(created.id, files) : [];
         if (failures.length) {

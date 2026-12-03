@@ -90,7 +90,7 @@ export default function Home() {
 
       {user && !isSeller && mine.data && (
         <section className="sell-slim"><div className="wrap">
-          <span><b><T>Have a plot to sell?</T></b> <span className="muted"><T>Buyers on SaraProps call or WhatsApp you directly.</T></span></span>
+          <span><b><T>Have a plot to sell?</T></b> <span className="muted"><T>Buyers on PropSara call or WhatsApp you directly.</T></span></span>
           <Link className="btn sm" to="/post"><T>Post your property</T></Link>
         </div></section>
       )}
@@ -99,7 +99,7 @@ export default function Home() {
         <div className="sell-head">
           <div className="kicker"><T>For dealers and owners</T></div>
           <h2><T>Put your plot in front of buyers who are already looking</T></h2>
-          <p className="muted"><T>Buyers search SaraProps by village, price and size. List your plot and they call or WhatsApp you directly.</T></p>
+          <p className="muted"><T>Buyers search PropSara by village, price and size. List your plot and they call or WhatsApp you directly.</T></p>
           <div className="sell-cta"><Link className="btn lg" to="/post"><T>Post your property</T></Link><Link className="btn alt lg" to="/register"><T>Create a seller account</T></Link></div>
           {meta.data && <ul className="sell-proof">
             <li><b>{meta.data.total}</b> <T>plots live</T></li>
@@ -118,7 +118,7 @@ export default function Home() {
       <section className="alt"><div className="wrap">
         <div className="sec-head"><div><div className="kicker"><T>Capital region</T></div><h2><T>Explore by village</T></h2></div></div>
         <div className="grid">{meta.data?.villages.map((v) => (
-          <Link key={v.name} className="feat" to={`/locations/${encodeURIComponent(v.name)}`}>
+          <Link key={v.name} className="feat vil" to={`/locations/${encodeURIComponent(v.name)}`}>
             <div className="ico">📍</div>
             <h3>{v.name}</h3>
             <p className="muted">{v.count} plot{v.count === 1 ? "" : "s"} · avg ₹{v.avgPricePerSqYd.toLocaleString("en-IN")}/sq.yd</p>

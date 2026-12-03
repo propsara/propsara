@@ -18,7 +18,7 @@ export default function Logo({ light = false }: { light?: boolean }) {
     <span className={"logo" + (light ? " light" : "")}>
       <LogoMark />
       <span className="wordmark">
-        <b>Sara</b><i>Props</i>
+        <b>Prop</b><i>Sara</i>
         <small>Amaravati Plots</small>
       </span>
     </span>

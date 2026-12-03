@@ -50,8 +50,8 @@ function Layout() {
   return (
     <>
       <header className="site"><div className="wrap bar">
-        <Link to="/" aria-label="SaraProps home"><Logo /></Link>
-        <button className="btn alt sm menu-btn" onClick={() => setOpen(!open)} aria-expanded={open}><T>Menu</T></button>
+        <Link to="/" aria-label="PropSara home"><Logo /></Link>
+        <button className="btn alt menu-btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={open ? "Close menu" : "Open menu"}><Icon name={open ? "close" : "menu"} size={22} /></button>
         <nav className={"main" + (open ? " open" : "")}>
           <NavLink to="/search"><T>Search</T></NavLink>
           {/* <NavLink to="/plot-code">Plot Code</NavLink> */}
@@ -84,7 +84,7 @@ function Layout() {
             <li>{SITE.seller}</li>
             <li><a href={`tel:${SITE.phone}`}>{SITE.phone}</a></li>
             <li><a href={`mailto:${SITE.email}`}>{SITE.email}</a></li>
-            <li><a href={waLink("Hi SaraProps")} target="_blank" rel="noopener noreferrer"><T>WhatsApp us</T></a></li>
+            <li><a href={waLink("Hi PropSara")} target="_blank" rel="noopener noreferrer"><T>WhatsApp us</T></a></li>
             <li><Link to="/contact"><T>Send a message</T></Link></li></ul></div>
         </div>
         <div className="fine">© {new Date().getFullYear()} {SITE.name}. Listings are indicative; verify documents before purchase.</div>

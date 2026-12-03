@@ -36,7 +36,7 @@ export default function Snapshot({ plot }: { plot: ApcrdaPlot }) {
       if (wide) { g.beginPath(); g.arc(cx, cy, 16, 0, Math.PI * 2); g.lineWidth = 4; g.strokeStyle = "#d4a937"; g.stroke(); }
       g.fillStyle = "#0b2f3a"; g.fillRect(0, s.height, s.width, 34);
       g.fillStyle = "#fff"; g.font = "600 15px system-ui, sans-serif"; g.textBaseline = "middle";
-      g.fillText(`${plot.plotCode} · ${s.label.toLowerCase()} view, about ${across(s.groundWidthM)} across · APCRDA GIS · indicative · SaraProps`, 12, s.height + 17);
+      g.fillText(`${plot.plotCode} · ${s.label.toLowerCase()} view, about ${across(s.groundWidthM)} across · APCRDA GIS · indicative · PropSara`, 12, s.height + 17);
       const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/png"));
       if (!blob) throw new Error("Could not create the image");
       const a = document.createElement("a");

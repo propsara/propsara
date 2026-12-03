@@ -20,4 +20,5 @@ createRoot(document.getElementById("root")!).render(
 );
 
 // Lets the site install as an app and receive notifications. Needs HTTPS (localhost counts).
-if ("serviceWorker" in navigator) window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => {}); });
+// Production only: in development the worker would serve stale source files from its cache.
+if (import.meta.env.PROD && "serviceWorker" in navigator) window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => {}); });

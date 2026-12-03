@@ -48,7 +48,7 @@ function EnquiryCard({ e, onChanged }: { e: Enq; onChanged: () => void }) {
       {err && <div className="alert" role="alert">{err}</div>}
       <div className="enq-foot">
         <a className="btn alt sm" href={`tel:${e.phone.replace(/[^\d+]/g, "")}`}><Icon name="phone" size={15} /> <T>Call</T></a>
-        <a className="btn wa sm" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${waNumber(e.phone)}?text=${encodeURIComponent(`Hi ${e.name}, thanks for your interest in "${e.plotTitle}" on SaraProps.`)}`}><Icon name="whatsapp" size={15} /> WhatsApp</a>
+        <a className="btn wa sm" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${waNumber(e.phone)}?text=${encodeURIComponent(`Hi ${e.name}, thanks for your interest in "${e.plotTitle}" on PropSara.`)}`}><Icon name="whatsapp" size={15} /> WhatsApp</a>
       </div>
     </li>
   );

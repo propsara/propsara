@@ -1,5 +1,5 @@
 {
-  "name": "saraprops-web",
+  "name": "propsara-web",
   "private": true,
   "type": "module",
   "engines": { "node": "22.x" },

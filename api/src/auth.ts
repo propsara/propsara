@@ -128,7 +128,7 @@ export function authRouter(db: Db, cfg: Config, mailer: Mailer) {
       }
       if (!row) throw new HttpError(503, "Could not create a code. Please try again.");
     }
-    const text = `Verify my SaraProps phone. Code: ${row.code}`;
+    const text = `Verify my PropSara phone. Code: ${row.code}`;
     res.json({ code: row.code, expiresAt: row.expires_at, link: `https://wa.me/${cfg.whatsappNumber}?text=${encodeURIComponent(text)}` });
   });
 

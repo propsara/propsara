@@ -138,7 +138,7 @@ export function plotsRouter(db: Db, cfg: Config) {
     const dup = (await db.query(
       "SELECT id FROM plots WHERE lower(plot_code) = lower($1) AND status IN ('pending', 'approved') AND availability <> 'sold' AND ($2::int IS NULL OR id <> $2) LIMIT 1",
       [code, exceptId ?? null])).rows[0];
-    if (dup) throw new HttpError(409, "A listing for this plot code already exists on SaraProps, either live or waiting for review.");
+    if (dup) throw new HttpError(409, "A listing for this plot code already exists on PropSara, either live or waiting for review.");
   }
 
   /** Adds the fair-price comparison and any recent price drop to each plot. */
@@ -199,7 +199,7 @@ export function plotsRouter(db: Db, cfg: Config) {
     const [plot] = redact(await enrich([toPlot(p)]), req.user);
     const poster = req.user?.role === "admin" && p.owner_id != null ? (await posters(db, [p.owner_id])).get(p.owner_id) ?? null : undefined;
     // Who a buyer should contact: the dealer or owner who posted a live listing, when they have a phone number on their account.
-    // Admin-posted plots fall back to the SaraProps team (contact is null).
+    // Admin-posted plots fall back to the PropSara team (contact is null).
     let contact: { id: number; name: string; accountType: string; phone: string; phoneVerified: boolean } | null = null;
     if (p.status === "approved" && p.availability === "active" && p.owner_id != null) {
       const u = (await db.query("SELECT name, phone, phone_verified, account_type, role FROM users WHERE id = $1", [p.owner_id])).rows[0];

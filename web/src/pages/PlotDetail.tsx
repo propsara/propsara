@@ -77,7 +77,7 @@ function Gallery({ plot }: { plot: Plot }) {
   );
 }
 
-/** Admin-only: record what SaraProps has actually checked. */
+/** Admin-only: record what PropSara has actually checked. */
 function VerifyPanel({ plot, onSaved }: { plot: Plot; onSaved: () => void }) {
   const [owner, setOwner] = useState(plot.verifiedOwner);
   const [approval, setApproval] = useState(plot.verifiedApproval);
@@ -157,7 +157,7 @@ export default function PlotDetail() {
   const costQs = `price=${Math.round(p.totalPrice)}`;
   // Rough monthly instalment: 80% loan, 20 years, 9% a year. A guide only; the Tools page lets people change every number.
   const emi = (() => { const r = 0.09 / 12, n = 240, loan = p.totalPrice * 0.8; return Math.round((loan * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1)); })();
-  const shareText = `${p.title} in ${p.village}: ${inr(p.totalPrice)} (₹${p.pricePerSqYd.toLocaleString("en-IN")}/sq.yd, ${p.sizeSqYd} sq.yd, ${p.facing} facing) on SaraProps`;
+  const shareText = `${p.title} in ${p.village}: ${inr(p.totalPrice)} (₹${p.pricePerSqYd.toLocaleString("en-IN")}/sq.yd, ${p.sizeSqYd} sq.yd, ${p.facing} facing) on PropSara`;
   const live = p.status === "approved" && p.availability === "active";
   const sold = p.availability === "sold";
 
@@ -267,7 +267,7 @@ export default function PlotDetail() {
                 const c = p.contact;
                 const name = c ? c.name : SITE.seller;
                 const phone = c?.phone ? `+${c.phone}` : SITE.phone;
-                const wa = c?.phone ? `https://wa.me/${c.phone}?text=${encodeURIComponent(`Hi ${c.name}, I'm interested in your plot ${code} (${p.title}, ${p.village}) on SaraProps.`)}` : waLink(`Hi SaraProps, I'm interested in plot ${code} (${p.title}, ${p.village}).`);
+                const wa = c?.phone ? `https://wa.me/${c.phone}?text=${encodeURIComponent(`Hi ${c.name}, I'm interested in your plot ${code} (${p.title}, ${p.village}) on PropSara.`)}` : waLink(`Hi PropSara, I'm interested in plot ${code} (${p.title}, ${p.village}).`);
                 return (<>
                   <div className="contact-who">
                     <span className="ci"><Icon name="user" size={20} /></span>
@@ -280,12 +280,13 @@ export default function PlotDetail() {
                   </div>
                     <a className="btn wa lg" style={{ width: "100%" }} target="_blank" rel="noopener noreferrer" href={wa}><Icon name="whatsapp" size={18} /> Chat on WhatsApp</a>
                     <a className="btn alt lg" style={{ width: "100%", marginTop: 10 }} href={`tel:${phone}`}><Icon name="phone" size={18} /> Call {c?.phone ? fmtPhone(c.phone) : "now"}</a>
+                    {live && <a className="btn alt lg jump-enquiry" style={{ width: "100%", marginTop: 10 }} href="#enquiry"><Icon name="mail" size={18} /> <T>Send an enquiry</T></a>}
                     {c?.phone && live && user?.phone && user.id !== p.ownerId && user.role !== "admin" && <QuickNote plotId={p.id} name={user.name} phone={user.phone} />}
                 </>);
               })()}
             </div>}
             {live && (
-              <div className="dcard">
+              <div className="dcard" id="enquiry">
                 <h3><T>Send an enquiry</T></h3>
                 <LeadForm path="/enquiries" plotId={p.id} submitLabel="Send enquiry" extra={(g) => ({ message: g("message") })}>
                   <div><label htmlFor="pd-msg"><T>Message</T></label><textarea id="pd-msg" name="message" rows={3} maxLength={1000} /></div>

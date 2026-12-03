@@ -28,7 +28,7 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
   const sqft = Math.round(p.sizeSqYd * 9);
   const days = Math.max(0, Math.floor((Date.now() - new Date(p.approvedAt ?? p.createdAt).getTime()) / 86_400_000));
   const listed = days === 0 ? "Listed today" : days === 1 ? "Listed yesterday" : days < 60 ? `Listed ${days} days ago` : `Listed ${new Date(p.approvedAt ?? p.createdAt).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}`;
-  const shareText = `${p.title} in ${p.village}: ${inr(p.totalPrice)} (₹${p.pricePerSqYd.toLocaleString("en-IN")}/sq.yd, ${p.sizeSqYd} sq.yd, ${p.facing} facing) on SaraProps`;
+  const shareText = `${p.title} in ${p.village}: ${inr(p.totalPrice)} (₹${p.pricePerSqYd.toLocaleString("en-IN")}/sq.yd, ${p.sizeSqYd} sq.yd, ${p.facing} facing) on PropSara`;
   const thumb = plan ? (<><img className="cover" src={plan} alt="" loading="lazy" onError={() => setPlanFailed(true)} /><span className="ring" aria-hidden="true" /></>)
     : p.coverPhotoId ? <img className="cover" src={photoUrl(p.coverPhotoId)} alt="" loading="lazy" /> : <PlotArt id={p.id} />;
 
@@ -43,7 +43,7 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
       const d = await api<Plot>("GET", `/plots/${p.id}`);
       const c = d.contact;
       const digits = c?.phone ?? "";
-      const msg = `Hi${c ? " " + c.name : " SaraProps"}, I'm interested in plot ${p.plotCode || "#" + p.id} (${p.title}, ${p.village}) on SaraProps.`;
+      const msg = `Hi${c ? " " + c.name : " PropSara"}, I'm interested in plot ${p.plotCode || "#" + p.id} (${p.title}, ${p.village}) on PropSara.`;
       if (how === "call") window.location.href = `tel:${digits ? "+" + digits : SITE.phone}`;
       else {
         const href = digits ? `https://wa.me/${digits}?text=${encodeURIComponent(msg)}` : waLink(msg);

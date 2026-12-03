@@ -8,6 +8,18 @@ import PlotCard from "../components/PlotCard";
 import { FACINGS, type Meta, type PlotPage } from "../types";
 import { T } from "../i18n";
 
+/** True on phone-sized screens, and stays in step when the window is resized or rotated. */
+function useMobile(query = "(max-width: 900px)") {
+  const [mobile, setMobile] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMobile(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [query]);
+  return mobile;
+}
+
 const KEYS = ["type", "village", "facing", "minSize", "maxSize", "maxPrice", "q", "sort"] as const;
 
 export default function Search() {
@@ -18,6 +30,13 @@ export default function Search() {
   const [bounds, setBounds] = useState<Bounds | null>(null);
   const [more, setMore] = useState(false);
   const popRef = useRef<HTMLDivElement>(null);
+  // On a phone the list comes first and the map is a toggle: the screen is too small for both, and a map
+  // that is not on screen must not narrow the search to its area. On a larger screen both are always shown.
+  const mobile = useMobile();
+  const [view, setView] = useState<"list" | "map">("list");
+  const showMap = !mobile || view === "map";
+  const showList = !mobile || view === "list";
+  const switchView = (v: "list" | "map") => { setView(v); setBounds(null); setFirst(true); };
 
   // One screen: map on the left, plots on the right. The footer is hidden so the map gets the full height.
   useEffect(() => { document.body.classList.add("fullmap"); return () => document.body.classList.remove("fullmap"); }, []);
@@ -33,7 +52,7 @@ export default function Search() {
   const params = new URLSearchParams();
   KEYS.forEach((k) => sp.get(k) && params.set(k, sp.get(k)!));
   params.set("limit", "50");
-  if (!first && bounds) Object.entries(bounds).forEach(([k, v]) => params.set(k, String(v)));
+  if (!first && bounds && showMap) Object.entries(bounds).forEach(([k, v]) => params.set(k, String(v)));
   const { data, error } = useGet<PlotPage>("/plots?" + params.toString());
   // Runs after the map has fitted itself to the first results; from then on searches use the visible area.
   useEffect(() => { if (data && first) setFirst(false); }, [data, first]);
@@ -77,13 +96,17 @@ export default function Search() {
               </div>
             </div>}
           </div>
+          {mobile && <div className="view-toggle" role="group" aria-label="Results view">
+            <button type="button" className={"btn sm " + (view === "list" ? "" : "alt")} aria-pressed={view === "list"} onClick={() => switchView("list")}><T>List</T></button>
+            <button type="button" className={"btn sm " + (view === "map" ? "" : "alt")} aria-pressed={view === "map"} onClick={() => switchView("map")}><T>Map</T></button>
+          </div>}
           {data && <div className="plot-count" aria-live="polite"><b>{data.total}</b> <T>{data.total === 1 ? "plot" : "plots"}</T>{data.items.length < data.total && <span className="muted"> · first {data.items.length}</span>}</div>}
         </div>
       </div>
       {!data ? <div className="wrap"><Loading error={error} /></div> : (
-        <div className="mapsplit">
-          <MapView plots={data.items} fit={first} onMove={setBounds} height="100%" />
-          <div className="list">{data.items.length === 0 ? <p className="muted" style={{ padding: 16 }}><T>No plots match. Try clearing a filter.</T></p> : data.items.map((p) => <PlotCard key={p.id} plot={p} row />)}</div>
+        <div className={"mapsplit" + (mobile && showMap ? " map-only" : "")}>
+          {showMap && <MapView plots={data.items} fit={first} onMove={setBounds} height="100%" />}
+          {showList && <div className="list">{data.items.length === 0 ? <p className="muted" style={{ padding: 16 }}><T>No plots match. Try clearing a filter.</T></p> : data.items.map((p) => <PlotCard key={p.id} plot={p} row />)}</div>}
         </div>)}
     </div>
   );

@@ -54,12 +54,12 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 export function verificationMail(name: string, link: string): Omit<Mail, "to"> {
   return {
-    subject: "Verify your email for SaraProps",
-    text: `Hi ${name},\n\nConfirm your email address to start posting plots and saving searches on SaraProps:\n\n${link}\n\nThis link works for 24 hours. If you did not create an account, you can ignore this message.\n\nSaraProps`,
+    subject: "Verify your email for PropSara",
+    text: `Hi ${name},\n\nConfirm your email address to start posting plots and saving searches on PropSara:\n\n${link}\n\nThis link works for 24 hours. If you did not create an account, you can ignore this message.\n\nPropSara`,
     html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;color:#0c1c26">
       <h2 style="color:#16367f">Confirm your email</h2>
       <p>Hi ${esc(name)},</p>
-      <p>Confirm your email address to start posting plots and saving searches on SaraProps.</p>
+      <p>Confirm your email address to start posting plots and saving searches on PropSara.</p>
       <p><a href="${esc(link)}" style="display:inline-block;background:#d4a937;color:#1a1405;padding:12px 20px;border-radius:10px;font-weight:700;text-decoration:none">Verify my email</a></p>
       <p style="color:#58697a;font-size:14px">Or paste this link into your browser:<br>${esc(link)}</p>
       <p style="color:#58697a;font-size:14px">This link works for 24 hours. If you did not create an account, you can ignore this message.</p></div>`,
@@ -77,7 +77,7 @@ export function leadMail(kind: "enquiry" | "requirement", f: { name: string; pho
   const title = kind === "enquiry" ? (f.forSeller ? "New enquiry on your plot" : "New plot enquiry") : "New buyer requirement";
   return {
     subject: `${title}: ${f.name}${f.plot ? ` (${f.plot})` : ""}`,
-    text: `${title} on SaraProps\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nCall or WhatsApp them soon.`,
+    text: `${title} on PropSara\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nCall or WhatsApp them soon.`,
     html: `<div style="font-family:system-ui,sans-serif;max-width:520px;color:#0c1c26"><h2 style="color:#16367f">${title}</h2>
       <table cellpadding="6" style="border-collapse:collapse">${rows.map(([k, v]) => `<tr><td style="color:#58697a;vertical-align:top">${esc(k)}</td><td><b>${esc(v)}</b></td></tr>`).join("")}</table>
       <p style="color:#58697a;font-size:14px">Call or WhatsApp them soon.</p></div>`,

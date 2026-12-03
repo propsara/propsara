@@ -49,6 +49,8 @@ export default function MapView({ plots, fit = true, onMove, height = 380, polyg
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "© OpenStreetMap contributors", maxZoom: 19 }).addTo(m);
     layer.current = L.layerGroup().addTo(m);
     m.on("moveend", () => {
+      // A map that is hidden or not laid out yet has no real area, and its bounds would match no plots.
+      if (!el.current || el.current.clientWidth < 50 || el.current.clientHeight < 50) return;
       const b = m.getBounds();
       moveCb.current?.({ minLat: b.getSouth(), maxLat: b.getNorth(), minLng: b.getWest(), maxLng: b.getEast() });
     });

@@ -10,7 +10,7 @@ export default function PosterInfo({ poster, plot, compact = false, onChanged }:
   const [err, setErr] = useState("");
   if (poster === undefined) return compact ? <span className="muted">—</span> : null; // an API that predates this field
   if (!poster) return <span className="muted">Added by the team</span>;
-  const wa = poster.phone ? `https://wa.me/${poster.phone}?text=${encodeURIComponent(`Hi ${poster.name}, this is SaraProps about your plot listing ${plot.plotCode || "#" + plot.id} (${plot.title}, ${plot.village}).`)}` : "";
+  const wa = poster.phone ? `https://wa.me/${poster.phone}?text=${encodeURIComponent(`Hi ${poster.name}, this is PropSara about your plot listing ${plot.plotCode || "#" + plot.id} (${plot.title}, ${plot.village}).`)}` : "";
   async function mark(what: "phone-verified" | "email-verified", verified: boolean) {
     try { await api("PATCH", `/admin/users/${poster!.id}/${what}`, { verified }); setErr(""); onChanged?.(); }
     catch (e) { setErr(errorText(e)); }

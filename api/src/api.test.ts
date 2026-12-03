@@ -449,14 +449,14 @@ test("WhatsApp verification: code request, signed webhook, sender must match, ma
   assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.phoneVerified, false);
 
   // The code sent from someone else's number proves nothing.
-  assert.equal(await webhook([{ from: "919999999999", text: `Verify my SaraProps phone. Code: ${code}` }]), 200);
+  assert.equal(await webhook([{ from: "919999999999", text: `Verify my PropSara phone. Code: ${code}` }]), 200);
   assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.phoneVerified, false);
   // A wrong code from the right number proves nothing either.
   assert.equal(await webhook([{ from: "919876511111", text: "Code: ZZZZZZZZ" }]), 200);
   assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.phoneVerified, false);
 
   // The right code from the right number verifies it, even with extra words and lower case.
-  assert.equal(await webhook([{ from: "919876511111", text: `verify my saraprops phone. code: ${code.toLowerCase()} thanks` }]), 200);
+  assert.equal(await webhook([{ from: "919876511111", text: `verify my propsara phone. code: ${code.toLowerCase()} thanks` }]), 200);
   assert.equal((await call("GET", "/auth/me", undefined, jwt)).body.phoneVerified, true);
   assert.equal((await db.query("SELECT 1 FROM phone_verifications WHERE user_id = $1", [id])).rows.length, 0, "a used code is deleted");
   assert.equal((await call("POST", "/auth/phone/whatsapp-code", undefined, jwt)).status, 400, "already verified");
@@ -849,7 +849,7 @@ test("an enquiry about a plot goes to the dealer or owner who posted it", async 
   for (const p of [sellerPlot, noMailPlot]) await call("PATCH", `/admin/plots/${p.id}/status`, { status: "approved" }, admin);
   const ask = (plotId: number, name: string) => call("POST", "/enquiries", { plotId, name, phone: "98765 43210", message: "Is it available?", consent: true });
 
-  // The seller's plot: emailed to the seller (verified address), not to the SaraProps team.
+  // The seller's plot: emailed to the seller (verified address), not to the PropSara team.
   outbox.length = 0;
   assert.equal((await ask(sellerPlot.id, "Buyer One")).status, 201);
   assert.deepEqual(outbox.map((m) => m.to), ["sela@test.local"]);
@@ -860,7 +860,7 @@ test("an enquiry about a plot goes to the dealer or owner who posted it", async 
   assert.equal((await ask(noMailPlot.id, "Buyer Two")).status, 201);
   assert.equal(outbox.length, 0);
 
-  // A team-added plot goes to the SaraProps team.
+  // A team-added plot goes to the PropSara team.
   outbox.length = 0;
   await call("POST", "/enquiries", { plotId: teamPlot.id, name: "Buyer Three", phone: "98765 43210", consent: true });
   assert.deepEqual(outbox.map((m) => m.to), ["sales@test.local"]);

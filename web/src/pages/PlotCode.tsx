@@ -52,7 +52,7 @@ export default function PlotCode() {
     else if (apcrdaOn && !STATUS_ERR.has((o.reason as { status?: number }).status ?? 0)) msgs.push(`APCRDA records: ${errorText(o.reason)}`);
     if (l.status === "fulfilled") setListing(l.value);
     else if (o.status !== "fulfilled") msgs.push(apcrdaOn ? "" : errorText(l.reason));
-    if (l.status === "rejected" && o.status === "fulfilled") msgs.push("This plot is not listed for sale on SaraProps yet.");
+    if (l.status === "rejected" && o.status === "fulfilled") msgs.push("This plot is not listed for sale on PropSara yet.");
     setNotes(msgs.filter(Boolean));
     setBusy(false);
   }
@@ -127,7 +127,7 @@ export default function PlotCode() {
 
       {p && !listing && !busy && (
         <div className="panel" style={{ marginTop: 24, display: "flex", gap: 16, justifyContent: "space-between", alignItems: "center", flexWrap: "wrap" }}>
-          <div><b>This plot is not listed for sale on SaraProps yet.</b>
+          <div><b>This plot is not listed for sale on PropSara yet.</b>
             <div className="muted">Own it or selling it for someone? We fill in the details from APCRDA, you add the price.</div></div>
           {user
             ? <Link className="btn" to={`/post?code=${encodeURIComponent(p.plotCode)}`}>List this plot</Link>
@@ -139,7 +139,7 @@ export default function PlotCode() {
         <div style={{ marginTop: 24 }}>
           <div className="two">
             <div className="panel">
-              <span className="pill">Listed on SaraProps</span>
+              <span className="pill">Listed on PropSara</span>
               <h2 style={{ marginTop: 8 }}>{listing.plot.title}</h2>
               <dl className="kv">
                 <dt>Plot code</dt><dd>{listing.plot.plotCode}</dd>

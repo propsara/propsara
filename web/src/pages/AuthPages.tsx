@@ -34,7 +34,7 @@ function AuthForm({ mode }: { mode: "login" | "register" }) {
     <div className="auth">
       <aside className="auth-side">
         <Logo light />
-        <h2>{isLogin ? "Welcome back" : "Join SaraProps"}</h2>
+        <h2>{isLogin ? "Welcome back" : "Join PropSara"}</h2>
         <p>{isLogin ? "Sign in to manage your listings and enquiries." : "Create an account to post your own plots."}</p>
         <ul><li>Save plots and compare later</li><li>Post your property in minutes</li><li>Get direct calls and WhatsApp enquiries</li></ul>
       </aside>

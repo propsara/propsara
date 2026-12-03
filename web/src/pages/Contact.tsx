@@ -7,7 +7,7 @@ export default function Contact() {
   const [sp, setSp] = useSearchParams();
   const plot = sp.get("topic") === "plot";
 
-  const wa = waLink("Hi SaraProps, I'd like some help with plots.");
+  const wa = waLink("Hi PropSara, I'd like some help with plots.");
   return (
     <>
       <section className="contact-hero"><div className="wrap">

@@ -1,4 +1,4 @@
-# Search engines may index SaraProps. AI training and scraping crawlers may not.
+# Search engines may index PropSara. AI training and scraping crawlers may not.
 User-agent: *
 Allow: /
 Disallow: /api/

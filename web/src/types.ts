@@ -9,7 +9,7 @@ export interface Poster { accountType: AccountType; id: number; name: string; em
 
 export interface Plot {
   poster?: Poster | null;
-  /** The dealer or owner to contact for this plot, or null to use the SaraProps team. */
+  /** The dealer or owner to contact for this plot, or null to use the PropSara team. */
   contact?: { id: number; name: string; accountType: AccountType; phone: string; phoneVerified: boolean } | null;
   id: number;
   ownerId: number | null;
