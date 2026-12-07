@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.propsara.app",
+      "sha256_cert_fingerprints": [
+        "83:79:7B:5D:E2:A5:E9:2E:0D:22:4A:77:B5:6A:7F:DE:26:35:02:1F:3F:04:11:B6:DE:EC:F9:96:11:59:55:8A"
+      ]
+    }
+  }
+]

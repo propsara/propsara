@@ -1,6 +1,6 @@
 # PropSara Android app (Trusted Web Activity)
 
-The Android app is a thin shell that opens https://propsara.com full screen. Website deploys update the app
+The Android app is a thin shell that opens https://www.propsara.com full screen. Website deploys update the app
 automatically; the app itself only needs a new release for shell changes (name, icon, version).
 
 ## One-time setup
@@ -10,7 +10,7 @@ automatically; the app itself only needs a new release for shell changes (name, 
 ## Build
 ```bash
 mkdir propsara-twa && cd propsara-twa
-bubblewrap init --manifest https://propsara.com/manifest.webmanifest
+bubblewrap init --manifest https://www.propsara.com/manifest.webmanifest
 ```
 Answer the prompts:
 - Application ID (package name): `com.propsara.app`. **Permanent once published; pick it carefully.**
@@ -25,7 +25,7 @@ bubblewrap install      # optional: installs the APK on a phone connected with U
 
 ## Link the app to the site (removes the browser address bar)
 1. Play Console: your app, Setup, **App signing**. Copy the **SHA-256 certificate fingerprint** of the app signing key (Play re-signs the app, so this is not your upload key's fingerprint).
-2. Put this at `web/public/.well-known/assetlinks.json`, deploy, and check https://propsara.com/.well-known/assetlinks.json opens:
+2. Add it to the `sha256_cert_fingerprints` list in `web/public/.well-known/assetlinks.json` (it already holds the upload key's fingerprint, which is what a side-loaded test APK is signed with), deploy, and check https://www.propsara.com/.well-known/assetlinks.json opens:
 ```json
 [{
   "relation": ["delegate_permission/common.handle_all_urls"],
@@ -41,7 +41,7 @@ Until this file is live the app opens with a browser bar showing.
 ## Play Console checklist (personal account, India)
 - Closed testing track: upload the `.aab`, add 12+ testers (a Google Group or email list), keep them opted in for 14 days in a row, then apply for production access.
 - Store listing: name, short and full description (English, plus Telugu if you like), 512px icon, 1024x500 feature graphic, 2-8 phone screenshots.
-- Privacy policy URL: https://propsara.com/privacy. Account deletion URL: https://propsara.com/delete-account. Both must be live before you submit.
+- Privacy policy URL: https://www.propsara.com/privacy. Account deletion URL: https://www.propsara.com/delete-account. Both must be live before you submit.
 - Data safety form: personal info (name, phone, email), photos, and user content (listings, messages). Data is encrypted in transit; users can request deletion.
 - App content: content rating questionnaire, target audience (18+), ads (none), "not a government app" declaration.
 - Countries: India (add others if you want).
