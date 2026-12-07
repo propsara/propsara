@@ -1,19 +1,46 @@
 {
+  "id": "/",
   "name": "PropSara - Amaravati Plots",
   "short_name": "PropSara",
   "description": "APCRDA LPS plots in Amaravati: search, compare and contact sellers.",
+  "lang": "en-IN",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "background_color": "#0b3340",
   "theme_color": "#0b3340",
+  "categories": [
+    "business",
+    "lifestyle"
+  ],
   "icons": [
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ],
   "shortcuts": [
-    { "name": "Search plots", "url": "/search" },
-    { "name": "My account", "url": "/account" }
+    {
+      "name": "Search plots",
+      "url": "/search"
+    },
+    {
+      "name": "My account",
+      "url": "/account"
+    }
   ]
 }

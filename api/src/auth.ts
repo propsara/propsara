@@ -104,6 +104,31 @@ export function authRouter(db: Db, cfg: Config, mailer: Mailer) {
     res.json(publicUser(rows[0]));
   });
 
+  // Permanently deletes the signed-in account and the personal data tied to it: their listings (with photos,
+  // price history and alerts), the enquiries they sent or received, requirements filed with their number or email,
+  // and their saved searches and notification settings. One statement, so it all goes or none of it does.
+  // The password is asked for again so a stolen sign-in can't erase an account. Admins are not deletable here.
+  r.delete("/me", requireAuth, async (req, res) => {
+    const d = z.object({ password: z.string().min(1).max(100) }).parse(req.body);
+    const u = (await db.query("SELECT id, role, phone, email, password_hash FROM users WHERE id = $1", [req.user!.id])).rows[0];
+    if (!u) throw new HttpError(401, "Account no longer exists");
+    if (u.role === "admin") throw new HttpError(403, "Admin accounts can't be deleted here. Ask another admin.");
+    if (!(await bcrypt.compare(d.password, u.password_hash))) throw new HttpError(401, "Incorrect password");
+    // Leads are saved with the number as typed (no country code), so match on the last 10 digits.
+    await db.query(
+      `WITH owned AS (SELECT id FROM plots WHERE owner_id = $1),
+            gone_enquiries AS (DELETE FROM enquiries WHERE user_id = $1 OR plot_id IN (SELECT id FROM owned)
+                                 OR (length($2) >= 10 AND right(regexp_replace(phone, '[^0-9]', '', 'g'), 10) = right($2, 10))),
+            gone_requirements AS (DELETE FROM buyer_requirements
+                                    WHERE (length($2) >= 10 AND right(regexp_replace(phone, '[^0-9]', '', 'g'), 10) = right($2, 10))
+                                       OR ($3 <> '' AND lower(email) = lower($3))),
+            gone_views AS (DELETE FROM contact_views WHERE seller_id = $1),
+            gone_plots AS (DELETE FROM plots WHERE owner_id = $1)
+       DELETE FROM users WHERE id = $1`,
+      [u.id, String(u.phone ?? "").replace(/\D/g, ""), u.email ?? ""]);
+    res.status(204).end();
+  });
+
   // --- Phone verification on WhatsApp ---
   // The user sends this code from their own WhatsApp to our business number. WhatsApp shows the sender's real
   // number, so a matching message proves they control it. The webhook (or our team) then marks it verified.

@@ -5,3 +5,7 @@ dist
 .env.local
 api/.data
 *.log
+
+# Android signing keys must never be committed
+*.keystore
+*.jks

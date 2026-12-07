@@ -18,6 +18,7 @@ import VerifyEmail from "./pages/VerifyEmail";
 import Tools from "./pages/Tools";
 import { PostProperty, EditProperty } from "./pages/PostProperty";
 import Admin from "./pages/Admin";
+import { DeleteAccountInfo, Privacy, Terms } from "./pages/Legal";
 import Icon from "./components/Icon";
 import { T, useT } from "./i18n";
 
@@ -87,7 +88,7 @@ function Layout() {
             <li><a href={waLink("Hi PropSara")} target="_blank" rel="noopener noreferrer"><T>WhatsApp us</T></a></li>
             <li><Link to="/contact"><T>Send a message</T></Link></li></ul></div>
         </div>
-        <div className="fine">© {new Date().getFullYear()} {SITE.name}. Listings are indicative; verify documents before purchase.</div>
+        <div className="fine">© {new Date().getFullYear()} {SITE.name}. Listings are indicative; verify documents before purchase. · <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link> · <Link to="/delete-account">Delete account</Link></div>
       </div></footer>
     </>
   );
@@ -119,6 +120,9 @@ export default function App() {
         <Route path="my-listings" element={<Navigate to="/account" replace />} />
         <Route path="enquiries" element={<Navigate to="/account?tab=enquiries" replace />} />
         <Route path="my-listings/:id/edit" element={<Guard><EditProperty /></Guard>} />
+        <Route path="privacy" element={<Privacy />} />
+        <Route path="terms" element={<Terms />} />
+        <Route path="delete-account" element={<DeleteAccountInfo />} />
         <Route path="admin" element={<Guard admin><Admin /></Guard>} />
         <Route path="*" element={<div className="wrap narrow" style={{ padding: "64px 20px" }}><h1><T>Page not found</T></h1><p><Link className="btn" to="/"><T>Back home</T></Link></p></div>} />
       </Route>
