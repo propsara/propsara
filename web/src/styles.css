@@ -644,3 +644,10 @@ table.plots-admin td{vertical-align:top}
 .official-links li{display:grid;gap:2px;padding:10px 12px;border:1px solid var(--line);border-radius:12px}
 .official-links a{color:var(--brand-2);font-weight:700}
 .official-links .muted{font-size:.88rem}
+
+/* Privacy policy, terms and account-deletion pages */
+.legal{max-width:760px;padding-top:40px;padding-bottom:56px}
+.legal h2{font-size:1.15rem;margin:28px 0 8px}
+.legal p,.legal li{line-height:1.65}
+.legal ul,.legal ol{padding-left:22px;display:grid;gap:6px}
+.fine a{color:inherit;text-decoration:underline}

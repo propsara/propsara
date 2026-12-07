@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api, errorText, useGet } from "../api";
 import { useAuth } from "../auth";
 import AccountTypePicker from "../components/AccountType";
@@ -138,12 +138,50 @@ function PhoneSection() {
 
 type Tab = "listings" | "enquiries" | "profile";
 
+/** Permanently deletes the account and its data (Google Play and good practice both require this). Asks for the password again. */
+function DeleteAccountSection() {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<Note>(null);
+  async function remove(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const password = String(new FormData(e.currentTarget).get("password") ?? "");
+    setBusy(true); setNote(null);
+    try {
+      await api("DELETE", "/auth/me", { password });
+      logout();
+      navigate("/", { replace: true });
+    } catch (err) { setNote({ ok: false, text: errorText(err) }); setBusy(false); }
+  }
+  return (
+    <section className="srow" id="delete-account">
+      <div className="srow-label"><h2><T>Delete account</T></h2><p className="muted tiny"><T>Permanently removes your account and everything tied to it. This can't be undone.</T></p></div>
+      <div className="srow-body">
+        {!open ? <button type="button" className="btn alt sm" onClick={() => setOpen(true)}><T>Delete my account</T></button> : (
+          <form onSubmit={remove} className="stack">
+            <p>This deletes your profile, your listings and their photos, the enquiries you sent or received, your saved searches and your notification settings. Type your password to confirm.</p>
+            <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
+            {note && <div className={note.ok ? "ok-text" : "alert"} role="alert">{note.text}</div>}
+            <div style={{ display: "flex", gap: 10 }}>
+              <button className="btn danger sm" disabled={busy}>{busy ? "Deleting…" : "Delete everything"}</button>
+              <button type="button" className="btn alt sm" onClick={() => { setOpen(false); setNote(null); }}>Cancel</button>
+            </div>
+          </form>)}
+      </div>
+    </section>
+  );
+}
+
 function ProfilePanel() {
+  const { user } = useAuth();
   return (
     <div className="panel settings">
       <PhoneSection />
       <EmailSection />
       <AccountTypeSection />
+      {user?.role !== "admin" && <DeleteAccountSection />}
     </div>
   );
 }

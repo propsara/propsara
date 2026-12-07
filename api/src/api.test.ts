@@ -914,3 +914,30 @@ test("an enquiry about a plot goes to the dealer or owner who posted it", async 
   const all = (await call("GET", "/admin/enquiries", undefined, admin)).body.map((e: any) => e.name);
   for (const n of ["Buyer One", "Buyer Two", "Buyer Three"]) assert.equal(all.includes(n), true);
 });
+
+test("deleting an account removes the person's data and needs their password", async () => {
+  const me = (await call("POST", "/auth/register", { name: "Leaver One", email: "leaver@test.local", password: "password-123", phone: "9111100001" })).body;
+  const other = (await call("POST", "/auth/register", { name: "Stayer Two", email: "stayer@test.local", password: "password-123", phone: "9111100002" })).body;
+  const mine = (await call("POST", "/plots", { ...basePlot, title: "Leaver plot" }, me.token)).body;
+  const theirs = (await call("POST", "/plots", { ...basePlot, title: "Stayer plot" }, other.token)).body;
+  await call("POST", "/enquiries", { plotId: mine.id, name: "Buyer A", phone: "9222200001", message: "hello", consent: true });
+  await call("POST", "/enquiries", { plotId: theirs.id, name: "Leaver One", phone: "9111100001", message: "hi", consent: true }, me.token);
+  await call("POST", "/requirements", { name: "Leaver One", phone: "9111100001", requirement: "a plot", consent: true });
+
+  assert.equal((await call("DELETE", "/auth/me", { password: "wrong-password" }, me.token)).status, 401);
+  assert.equal((await call("DELETE", "/auth/me", {}, me.token)).status, 400);
+  assert.equal((await call("DELETE", "/auth/me", { password: "password-123" })).status, 401); // not signed in
+
+  assert.equal((await call("DELETE", "/auth/me", { password: "password-123" }, me.token)).status, 204);
+  assert.equal((await db.query("SELECT 1 FROM users WHERE id = $1", [me.user.id])).rows.length, 0);
+  assert.equal((await db.query("SELECT 1 FROM plots WHERE id = $1", [mine.id])).rows.length, 0);
+  assert.equal((await db.query("SELECT 1 FROM enquiries WHERE plot_id = $1 OR user_id = $2", [mine.id, me.user.id])).rows.length, 0);
+  assert.equal((await db.query("SELECT 1 FROM buyer_requirements WHERE phone LIKE '%9111100001'")).rows.length, 0);
+  assert.equal((await call("GET", "/auth/me", undefined, me.token)).status, 401); // the old sign-in no longer works
+  // Nobody else's data is touched.
+  assert.equal((await db.query("SELECT 1 FROM users WHERE id = $1", [other.user.id])).rows.length, 1);
+  assert.equal((await db.query("SELECT 1 FROM plots WHERE id = $1", [theirs.id])).rows.length, 1);
+
+  const admin = (await call("POST", "/auth/login", { login: cfg.adminEmail, password: cfg.adminPassword })).body;
+  assert.equal((await call("DELETE", "/auth/me", { password: cfg.adminPassword }, admin.token)).status, 403);
+});
