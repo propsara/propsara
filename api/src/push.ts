@@ -15,7 +15,7 @@ export async function notifyUser(db: Db, cfg: Config, userId: number, payload: {
     for (const s of subs) {
       try {
         await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(payload),
-          { vapidDetails: { subject: cfg.vapidSubject ?? "mailto:sales@saravest.in", publicKey: cfg.vapidPublicKey!, privateKey: cfg.vapidPrivateKey! }, TTL: 86400 });
+          { vapidDetails: { subject: cfg.vapidSubject ?? "mailto:info@propsara.com", publicKey: cfg.vapidPublicKey!, privateKey: cfg.vapidPrivateKey! }, TTL: 86400 });
       } catch (e: any) {
         // The browser says the subscription is gone (404/410): forget it.
         if (e?.statusCode === 404 || e?.statusCode === 410) await db.query("DELETE FROM push_subscriptions WHERE endpoint = $1", [s.endpoint]);

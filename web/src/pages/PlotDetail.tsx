@@ -15,6 +15,7 @@ import PlotCard from "../components/PlotCard";
 import { SizeUnits, Trust } from "../components/Trust";
 import { PriceCheck, PriceHistory, DropTag } from "../components/Pricing";
 import { SITE, apcrdaViewerLink, waLink } from "../config";
+import VerifyOfficially from "../components/VerifyOfficially";
 import { ACCOUNT_LABEL, DOC_KEYS, DOC_LABELS, fmtPhone, inr, type ApcrdaResult, type DocKey, type Plot } from "../types";
 import { T } from "../i18n";
 
@@ -242,6 +243,8 @@ export default function PlotDetail() {
                   <p className="muted" style={{ marginTop: 12 }}>This shows the plot code exists in APCRDA's records. It does not prove who owns it. <Link to={`/plot-code?code=${encodeURIComponent(o.plotCode)}`}><T>Full APCRDA details</T></Link></p>
                 </div>);
             })()}
+
+            <VerifyOfficially plot={p} />
 
             {user?.role === "admin" && p.poster !== undefined && (
               <div className="dcard">
