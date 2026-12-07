@@ -111,17 +111,16 @@ export default function Home() {
           <div className="feat"><div className="ico">📞</div><h3><T>Direct enquiries</T></h3><p className="muted"><T>Buyers reach you on call or WhatsApp. No middleman and no commission.</T></p></div>
           <div className="feat"><div className="ico">✅</div><h3><T>Fill in seconds</T></h3><p className="muted"><T>Enter your APCRDA plot code and we fill in the village, size and approval details for you.</T></p></div>
           <div className="feat"><div className="ico">📊</div><h3><T>See what works</T></h3><p className="muted"><T>Views and enquiries on every listing, plus follow-up status and notes for each buyer.</T></p></div>
-          <div className="feat"><div className="ico">🔝</div><h3><T>Stay on top</T></h3><p className="muted"><T>Move your listing back to the top of the newest plots once a week.</T></p></div>
         </div>
       </div></section>}
 
       <section className="alt"><div className="wrap">
         <div className="sec-head"><div><div className="kicker"><T>Capital region</T></div><h2><T>Explore by village</T></h2></div></div>
-        <div className="grid">{meta.data?.villages.map((v) => (
-          <Link key={v.name} className="feat vil" to={`/locations/${encodeURIComponent(v.name)}`}>
-            <div className="ico">📍</div>
-            <h3>{v.name}</h3>
-            <p className="muted">{v.count} plot{v.count === 1 ? "" : "s"} · avg ₹{v.avgPricePerSqYd.toLocaleString("en-IN")}/sq.yd</p>
+        <div className="vgrid">{meta.data?.villages.map((v) => (
+          <Link key={v.name} className="vcard" to={`/locations/${encodeURIComponent(v.name)}`}>
+            <span className="vname">{v.name}</span>
+            <span className="vcount">{v.count} plot{v.count === 1 ? "" : "s"}</span>
+            <span className="vprice">avg ₹{v.avgPricePerSqYd.toLocaleString("en-IN")}/sq.yd</span>
           </Link>))}</div>
       </div></section>
 
