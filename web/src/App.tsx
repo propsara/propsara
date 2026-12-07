@@ -19,7 +19,7 @@ import Tools from "./pages/Tools";
 import { PostProperty, EditProperty } from "./pages/PostProperty";
 import Admin from "./pages/Admin";
 import { DeleteAccountInfo, Privacy, Terms } from "./pages/Legal";
-import Icon from "./components/Icon";
+import Icon, { type IconName } from "./components/Icon";
 import { T, useT } from "./i18n";
 
 function Guard({ admin, children }: { admin?: boolean; children: ReactNode }) {
@@ -42,11 +42,46 @@ function AccountBanner() {
   return <div className="banner" role="status"><div className="wrap">{msg} <Link to="/account"><b><T>Fix it now</T></b></Link></div></div>;
 }
 
+/** True when the site runs as an installed app (the Android app or an installed web app), not in a browser tab. */
+function useAppMode() {
+  useEffect(() => {
+    const q = window.matchMedia("(display-mode: standalone)");
+    const apply = () => {
+      const app = q.matches || (navigator as { standalone?: boolean }).standalone === true || document.referrer.startsWith("android-app://");
+      document.documentElement.classList.toggle("app-mode", app);
+    };
+    apply();
+    q.addEventListener("change", apply);
+    return () => q.removeEventListener("change", apply);
+  }, []);
+}
+
+/** The app's tab bar. Hidden in a browser; shown (by CSS) only when the site runs as an installed app. */
+function BottomNav() {
+  const { user } = useAuth();
+  const items: { to: string; icon: IconName; label: string; end?: boolean }[] = [
+    { to: "/", icon: "home", label: "Home", end: true },
+    { to: "/search", icon: "compass", label: "Search" },
+    { to: "/post", icon: "plus", label: "Post" },
+    { to: "/account", icon: "user", label: user ? "Account" : "Sign in" },
+    { to: "/contact", icon: "phone", label: "Contact" },
+  ];
+  return (
+    <nav className="bottom-nav" aria-label="App navigation">
+      {items.map((i) => (
+        <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => (isActive ? "on" : "") + (i.to === "/post" ? " post" : "")}>
+          <Icon name={i.icon} size={22} /><span><T>{i.label}</T></span>
+        </NavLink>))}
+    </nav>
+  );
+}
+
 function Layout() {
   const { user, logout } = useAuth();
   const { lang, setLang } = useT();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
+  useAppMode();
   useEffect(() => { setOpen(false); window.scrollTo({ top: 0, left: 0, behavior: "instant" }); }, [loc.pathname]);
   return (
     <>
@@ -69,6 +104,7 @@ function Layout() {
       <AccountBanner />
       <main><Outlet /></main>
       <CompareTray />
+      <BottomNav />
       <footer className="site"><div className="wrap">
         <div className="cols">
           <div>

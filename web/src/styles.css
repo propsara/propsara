@@ -651,3 +651,26 @@ table.plots-admin td{vertical-align:top}
 .legal p,.legal li{line-height:1.65}
 .legal ul,.legal ol{padding-left:22px;display:grid;gap:6px}
 .fine a{color:inherit;text-decoration:underline}
+
+/* Installed app: look and behave like a native app. Everything here applies only when the site runs as the
+   Android app (or an installed web app), where <html> gets the "app-mode" class. A browser tab is unchanged. */
+.bottom-nav{display:none}
+html.app-mode,html.app-mode body{overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent}
+html.app-mode a,html.app-mode button,html.app-mode input,html.app-mode select,html.app-mode label{touch-action:manipulation}
+html.app-mode header.site,html.app-mode .bottom-nav,html.app-mode .btn,html.app-mode button{-webkit-user-select:none;user-select:none}
+html.app-mode .menu-btn.btn{display:none!important}
+html.app-mode nav.main{display:flex!important;position:static;flex-direction:row;padding:0;border:0;box-shadow:none;background:none}
+html.app-mode nav.main>*:not(.langsw){display:none!important}
+html.app-mode main{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+html.app-mode footer.site{padding:12px 0 calc(84px + env(safe-area-inset-bottom));margin-top:0}
+html.app-mode footer.site .cols{display:none}
+html.app-mode footer.site .fine{border:0;margin:0;padding:0}
+html.app-mode .wafab{bottom:calc(76px + env(safe-area-inset-bottom))}
+html.app-mode .tray{bottom:calc(76px + env(safe-area-inset-bottom))}
+html.app-mode .bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:1100;background:var(--surface);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom));box-shadow:0 -6px 18px rgba(0,0,0,.18)}
+.bottom-nav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;border-radius:12px;color:var(--muted);font-size:.7rem;font-weight:700;text-align:center;min-width:0}
+.bottom-nav a span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bottom-nav a.on{color:var(--brand-2);background:color-mix(in srgb,var(--brand) 12%,transparent)}
+.bottom-nav a.post{color:#fff;background:var(--brand);border-radius:16px;margin:-14px 4px 0;padding:8px 2px;box-shadow:0 6px 14px rgba(0,0,0,.28)}
+.bottom-nav a.post.on{background:var(--brand-d);color:#fff}
+.bottom-nav a:active{transform:scale(.96)}
