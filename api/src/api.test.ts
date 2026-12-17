@@ -15,7 +15,7 @@ const mailer: Mailer = { name: "test", async send(m) { outbox.push(m); } };
 let autoVerify = true;
 
 const cfg: Config = {
-  port: 0, pgliteDir: "", jwtSecret: "test-secret", corsOrigin: "http://localhost", rateLimit: false, seedSamples: true, apcrdaLookup: false, apcrdaBase: "http://localhost:1", production: false, requirePhoneVerified: false, appUrl: "http://site.test",
+  port: 0, pgliteDir: "", jwtSecret: "test-secret", corsOrigin: "http://localhost", rateLimit: false, seedSamples: true, apcrdaLookup: false, production: false, requirePhoneVerified: false, appUrl: "http://site.test",
   whatsappNumber: "919000000000", whatsappVerifyToken: "verify-me", whatsappAppSecret: "app-secret",
   adminEmail: "admin@test.local", adminPassword: "admin-pass-123", leadsEmail: "sales@test.local",
 };
@@ -392,6 +392,19 @@ test("phone numbers: required at sign-up, cleaned up, editable, and verified by 
   await call("PATCH", "/auth/me", { phone: "9123456789" }, jwt);
   await call("PATCH", `/admin/users/${id}/phone-verified`, { verified: true }, admin);
   assert.equal((await call("POST", "/plots", plot, jwt)).status, 201);
+});
+
+test("db.transaction commits on success and rolls everything back when the callback throws", async () => {
+  const t = await openDb(undefined, undefined);
+  await t.exec("CREATE TABLE tx_check (n INT)");
+  assert.equal(await t.transaction(async (tx) => { await tx.query("INSERT INTO tx_check VALUES (1)"); await tx.exec("INSERT INTO tx_check VALUES (2)"); return "done"; }), "done");
+  await assert.rejects(t.transaction(async (tx) => {
+    await tx.exec("DELETE FROM tx_check");
+    await tx.query("INSERT INTO tx_check VALUES (3)");
+    throw new Error("stop");
+  }), /stop/);
+  assert.deepEqual((await t.query("SELECT n FROM tx_check ORDER BY n")).rows.map((r) => r.n), [1, 2], "the delete and insert were rolled back");
+  await t.close();
 });
 
 test("accounts that existed before verification was introduced stay verified", async () => {

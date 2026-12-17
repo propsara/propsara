@@ -1,9 +1,20 @@
 import { mkdirSync } from "node:fs";
 import pg from "pg";
+import { migrateLps } from "./lpsStore.js";
 
-export interface Db {
+/** Queries on one connection: what a transaction's callback gets. */
+export interface Tx {
   query<T = any>(text: string, params?: unknown[]): Promise<{ rows: T[] }>;
   exec(sql: string): Promise<void>;
+}
+
+export interface Db extends Tx {
+  /**
+   * Runs `fn` in a transaction: every query on `tx` uses the same connection, between BEGIN and COMMIT,
+   * and everything is rolled back if `fn` throws. Use this instead of separate db.query("BEGIN") and
+   * db.query("COMMIT") calls, which a connection pool may run on different connections.
+   */
+  transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
 
@@ -14,6 +25,25 @@ export async function openDb(databaseUrl?: string, dataDir?: string): Promise<Db
     return {
       query: (text, params) => pool.query(text, params as any[]) as any,
       exec: async (sql) => void (await pool.query(sql)),
+      transaction: async (fn) => {
+        const client = await pool.connect();
+        let broken: Error | undefined;
+        try {
+          await client.query("BEGIN");
+          const out = await fn({
+            query: (text, params) => client.query(text, params as any[]) as any,
+            exec: async (sql) => void (await client.query(sql)),
+          });
+          await client.query("COMMIT");
+          return out;
+        } catch (e) {
+          // If even the rollback fails, the connection is unusable: release it as broken so the pool discards it.
+          try { await client.query("ROLLBACK"); } catch (r) { broken = r as Error; }
+          throw e;
+        } finally {
+          client.release(broken);
+        }
+      },
       close: () => pool.end(),
     };
   }
@@ -25,6 +55,10 @@ export async function openDb(databaseUrl?: string, dataDir?: string): Promise<Db
   return {
     query: (text, params) => lite.query(text, params as any[]) as any,
     exec: async (sql) => void (await lite.exec(sql)),
+    transaction: (fn) => lite.transaction((tx) => fn({
+      query: (text, params) => tx.query(text, params as any[]) as any,
+      exec: async (sql) => void (await tx.exec(sql)),
+    })),
     close: () => lite.close(),
   };
 }
@@ -127,16 +161,9 @@ CREATE TABLE IF NOT EXISTS saved_searches (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_checked_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE TABLE IF NOT EXISTS apcrda_cache (
-  code TEXT PRIMARY KEY,
-  data JSONB NOT NULL,
-  fetched_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE TABLE IF NOT EXISTS apcrda_snapshots (
-  code TEXT PRIMARY KEY,
-  png BYTEA NOT NULL,
-  fetched_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+-- Copies of APCRDA's live answers and pictures, replaced by our own copy of its layers (spec 2026-12-15-apcrda-local-copy, D5).
+-- lps_blocks held block outlines for wide views, which now draw the plots themselves (spec 2026-12-15-apcrda-local-copy, D9).
+DROP TABLE IF EXISTS apcrda_cache, apcrda_snapshots, lps_blocks;
 CREATE TABLE IF NOT EXISTS search_alerts (
   id SERIAL PRIMARY KEY,
   saved_search_id INT NOT NULL REFERENCES saved_searches(id) ON DELETE CASCADE,
@@ -203,4 +230,5 @@ CREATE UNIQUE INDEX IF NOT EXISTS enquiries_view_once ON enquiries(user_id, plot
 
 export async function migrate(db: Db): Promise<void> {
   await db.exec(SCHEMA);
+  await migrateLps(db);
 }

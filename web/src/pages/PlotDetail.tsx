@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { api, apiUrl, errorText, photoUrl, useApcrdaEnabled, useGet } from "../api";
+import { api, copyDate, errorText, photoUrl, useApcrdaEnabled, useApcrdaPicture, useGet } from "../api";
 import ApcrdaFacts from "../components/ApcrdaFacts";
 import Snapshot from "../components/Snapshot";
 import { useAuth } from "../auth";
@@ -14,7 +14,7 @@ import PlotArt from "../components/PlotArt";
 import PlotCard from "../components/PlotCard";
 import { SizeUnits, Trust } from "../components/Trust";
 import { PriceCheck, PriceHistory, DropTag } from "../components/Pricing";
-import { SITE, apcrdaViewerLink, waLink } from "../config";
+import { APCRDA_LPS_APP, SITE, apcrdaViewerLink, waLink } from "../config";
 import VerifyOfficially from "../components/VerifyOfficially";
 import { ACCOUNT_LABEL, DOC_KEYS, DOC_LABELS, fmtPhone, inr, type ApcrdaResult, type DocKey, type Plot } from "../types";
 import { T } from "../i18n";
@@ -24,15 +24,15 @@ type Slide = { src: string; label: string; isPlan: boolean };
 /** Redfin-style photo mosaic: one big picture and up to four small ones. Clicking opens a full-screen viewer. */
 function Gallery({ plot }: { plot: Plot }) {
   const photos = plot.photoIds ?? [];
-  const apcrdaOn = useApcrdaEnabled();
+  const pic = useApcrdaPicture();
   const [planFailed, setPlanFailed] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const hidden = !!plot.plotCodeHidden;
-  const planOk = apcrdaOn && !planFailed && (hidden || /^[0-9A-Za-z-]{6,30}$/.test(plot.plotCode));
-  const plan = (zoom: string, label: string): Slide => ({ src: apiUrl(`/api/apcrda/${encodeURIComponent(plot.plotCode)}/snapshot?zoom=${zoom}`), label, isPlan: true });
+  const planOk = !!pic && !planFailed && (hidden || /^[0-9A-Za-z-]{6,30}$/.test(plot.plotCode));
+  const plan = (zoom: string, label: string): Slide => ({ src: pic!(`/api/apcrda/${encodeURIComponent(plot.plotCode)}/snapshot?zoom=${zoom}`), label, isPlan: true });
   // Private plot number: only the wide-area view, fetched by listing number. No close-up, and the number never reaches the browser.
   const slides: Slide[] = [
-    ...(planOk ? (hidden ? [{ src: apiUrl(`/api/apcrda/plot/${plot.id}/snapshot?zoom=far`), label: "Wider area", isPlan: true }]
+    ...(planOk ? (hidden ? [{ src: pic!(`/api/apcrda/plot/${plot.id}/snapshot?zoom=far`), label: "Wider area", isPlan: true }]
       : [plan("medium", "Plan view"), plan("near", "Plot close-up"), plan("far", "Wider area")]) : []),
     ...photos.map((id, n) => ({ src: photoUrl(id), label: `Photo ${n + 1}`, isPlan: false })),
   ];
@@ -63,7 +63,7 @@ function Gallery({ plot }: { plot: Plot }) {
         ? <div className="mosaic" data-n="1"><div className="tile"><PlotArt id={plot.id} /></div></div>
         : <div className="mosaic" data-n={shown.length}>{shown.map((sl, n) => tile(sl, n, n === 0 ? "big" : ""))}</div>}
       {ordered.length > 1 && <button type="button" className="all-photos" onClick={() => setOpen(0)}><Icon name="images" size={16} /> {ordered.length} pictures</button>}
-      {ordered[0]?.isPlan && <span className="mosaic-note">First pictures are from APCRDA GIS. The ring marks the plot.</span>}
+      {ordered[0]?.isPlan && <span className="mosaic-note">First pictures are drawn by PropSara from APCRDA's LPS records. The ring marks the plot.</span>}
       {open !== null && ordered[open] && (
         <div className="lightbox" role="dialog" aria-modal="true" aria-label="Pictures" onClick={() => setOpen(null)}>
           <button type="button" className="lb-close" aria-label="Close" onClick={() => setOpen(null)}>✕</button>
@@ -88,7 +88,7 @@ function VerifyPanel({ plot, onSaved }: { plot: Plot; onSaved: () => void }) {
   const [refreshing, setRefreshing] = useState(false);
   async function refreshApcrda() {
     setRefreshing(true); setMsg("");
-    try { await api("POST", `/admin/plots/${plot.id}/apcrda-refresh`); setMsg("APCRDA data refreshed"); onSaved(); }
+    try { await api("POST", `/admin/plots/${plot.id}/apcrda-refresh`); setMsg("Pictures redrawn"); onSaved(); }
     catch (e) { setMsg(errorText(e)); }
     setRefreshing(false);
   }
@@ -108,7 +108,7 @@ function VerifyPanel({ plot, onSaved }: { plot: Plot; onSaved: () => void }) {
         <label key={k} className="checkrow"><input type="checkbox" checked={!!docs[k]} onChange={(e) => setDocs({ ...docs, [k]: e.target.checked })} /> {DOC_LABELS[k]} verified</label>))}
       <div className="hint">
         <button className="btn sm" onClick={save}>Save verification</button>
-        {apcrdaOn && plot.plotCode && <button className="btn alt sm" onClick={refreshApcrda} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh APCRDA data"}</button>}
+        {apcrdaOn && plot.plotCode && <button className="btn alt sm" onClick={refreshApcrda} disabled={refreshing}>{refreshing ? "Redrawing…" : "Redraw pictures"}</button>}
         {msg && <span className="muted">{msg}</span>}
       </div>
     </div>
@@ -144,8 +144,8 @@ export default function PlotDetail() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { data: p, error, reload } = useGet<Plot>(`/plots/${id}`);
-  const apcrdaStatus = useGet<{ enabled: boolean }>("/apcrda/status");
-  const official = useGet<ApcrdaResult>(apcrdaStatus.data?.enabled && p?.plotCode ? `/apcrda/${encodeURIComponent(p.plotCode)}` : null);
+  const apcrdaOn = useApcrdaEnabled();
+  const official = useGet<ApcrdaResult>(apcrdaOn && p?.plotCode ? `/apcrda/${encodeURIComponent(p.plotCode)}` : null);
   const near = useGet<(Plot & { distanceKm: number })[]>(p?.status === "approved" ? `/plots/${id}/nearby` : null);
 
   // Call / WhatsApp on a card land here, on the seller's contact box.
@@ -238,9 +238,9 @@ export default function PlotDetail() {
                   <span className="pill approved">APCRDA record found</span>
                   <h2 style={{ marginTop: 8 }}><T>Official plan view</T></h2>
                   {warns.map((w) => <div key={w} className="alert" style={{ marginBottom: 8 }}>{w} Ask the seller to explain before you pay.</div>)}
-                  <Snapshot plot={o} />
+                  <Snapshot plot={o} copiedAt={official.data.fetchedAt} />
                   <ApcrdaFacts plot={o} />
-                  <p className="muted" style={{ marginTop: 12 }}>This shows the plot code exists in APCRDA's records. It does not prove who owns it. <Link to={`/plot-code?code=${encodeURIComponent(o.plotCode)}`}><T>Full APCRDA details</T></Link></p>
+                  <p className="muted" style={{ marginTop: 12 }}>From PropSara's copy of APCRDA's LPS records (<a href={APCRDA_LPS_APP} target="_blank" rel="noopener noreferrer">GIS @ Amaravati</a>), made {copyDate(official.data.fetchedAt)}. This shows the plot code exists in APCRDA's records. It does not prove who owns it. <Link to={`/plot-code?code=${encodeURIComponent(o.plotCode)}`}><T>Full APCRDA details</T></Link></p>
                 </div>);
             })()}
 

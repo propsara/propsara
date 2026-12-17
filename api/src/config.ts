@@ -23,9 +23,8 @@ export interface Config {
   adminPassword?: string;
   rateLimit: boolean;
   seedSamples: boolean;
-  /** Plot-code lookup against APCRDA's public GIS service. Off unless explicitly enabled. */
+  /** LPS plot lookups, pictures and map tiles from our copy of APCRDA's layers (spec 2026-12-15-apcrda-local-copy). On unless APCRDA_LOOKUP=false; needs a copy. */
   apcrdaLookup: boolean;
-  apcrdaBase: string;
   production: boolean;
   /** Public address of the website, used in links inside emails. */
   appUrl?: string;
@@ -59,8 +58,7 @@ export function loadConfig(): Config {
     adminPassword: process.env.ADMIN_PASSWORD || undefined,
     rateLimit: true,
     // Sample listings are for local development; opt in explicitly in production.
-    apcrdaLookup: process.env.APCRDA_LOOKUP === "true",
-    apcrdaBase: process.env.APCRDA_BASE || "https://gis.apcrda.org/server/rest/services/APCRDAGIS/ONLINEGISMAP/MapServer/7",
+    apcrdaLookup: process.env.APCRDA_LOOKUP !== "false",
     production: prod,
     appUrl: (process.env.APP_URL || (prod ? "" : "http://localhost:5173")).replace(/\/$/, "") || undefined,
     mailFrom: process.env.MAIL_FROM || undefined,

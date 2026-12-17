@@ -32,7 +32,8 @@ export function apiLimiters(cfg: Config): { general: RequestHandler; detail: Req
   if (!cfg.rateLimit) return { general: passthrough, detail: passthrough };
   const base = { standardHeaders: true, legacyHeaders: false, message: json429 } as const;
   return {
-    general: rateLimit({ ...base, windowMs: 10 * 60 * 1000, limit: 600 }),
+    // Map tiles have their own, larger budget (spec 2026-12-15-apcrda-local-copy, R5.6).
+    general: rateLimit({ ...base, windowMs: 10 * 60 * 1000, limit: 600, skip: (req) => req.path.startsWith("/apcrda/tiles/") }),
     // Plot pages, seller pages and photos: what a scraper walks id by id.
     detail: rateLimit({ ...base, windowMs: 60 * 60 * 1000, limit: 400 }),
   };

@@ -92,7 +92,19 @@ export interface ApcrdaPlot {
   snapshots: { zoom: "near" | "medium" | "far"; label: string; path: string; width: number; height: number; polygonPx: [number, number][]; groundWidthM: number }[];
   boundary: [number, number][]; center: { lat: number; lng: number } | null; mapsLink: string | null; source: "APCRDA GIS";
 }
+/** fetchedAt is when PropSara's copy of APCRDA's layers was made. */
 export interface ApcrdaResult { plot: ApcrdaPlot; fetchedAt: string; cached: boolean }
+/** GET /api/apcrda/status. Off (and everything empty) when there is no copy of APCRDA's layers. */
+export interface ApcrdaStatus {
+  enabled: boolean;
+  copiedAt: string | null;
+  plots: number;
+  /** Copy and drawing version for picture URLs (&v=), so a new copy or drawing is fetched again. */
+  version: string | null;
+  tiles: { url: string; minZoom: number; maxZoom: number; bounds: [[number, number], [number, number]] | null } | null;
+  /** The zones present in the copy, with the LPS legend's labels and colours. */
+  legend: { label: string; fill: string | null; outline: string | null; hatch: "backward" | "forward" | "horizontal" | "vertical" | "cross" | "diagonal-cross" | null }[];
+}
 
 /** "919876543210" -> "+91 98765 43210" */
 export const fmtPhone = (p: string) => (p.length === 12 && p.startsWith("91") ? `+91 ${p.slice(2, 7)} ${p.slice(7)}` : p ? `+${p}` : "");

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { ApcrdaStatus } from "./types";
 
 const TOKEN_KEY = "sp_token";
 export const getToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } };
@@ -9,18 +10,34 @@ export const setToken = (t: string | null) => {
 // Empty in dev (Vite proxies /api). Set VITE_API_URL to the API origin in production.
 const BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 
-let apcrdaStatus: Promise<boolean> | undefined;
-/** Whether APCRDA lookup is switched on. One request is shared by every component that asks. */
-export function useApcrdaEnabled(): boolean {
-  const [on, setOn] = useState(false);
+const APCRDA_OFF: ApcrdaStatus = { enabled: false, copiedAt: null, plots: 0, version: null, tiles: null, legend: [] };
+let apcrdaStatus: Promise<ApcrdaStatus> | undefined;
+/** Whether APCRDA features are on, the copy date, tiles and legend. One request is shared by every component that asks. */
+export function useApcrdaStatus(): ApcrdaStatus | null {
+  const [st, setSt] = useState<ApcrdaStatus | null>(null);
   useEffect(() => {
-    apcrdaStatus ??= api<{ enabled: boolean }>("GET", "/apcrda/status").then((s) => s.enabled, () => false);
+    apcrdaStatus ??= api<ApcrdaStatus>("GET", "/apcrda/status").catch(() => APCRDA_OFF);
     let live = true;
-    void apcrdaStatus.then((v) => { if (live) setOn(v); });
+    void apcrdaStatus.then((v) => { if (live) setSt(v); });
     return () => { live = false; };
   }, []);
-  return on;
+  return st;
 }
+/** Whether APCRDA lookups, pictures and map tiles are on. */
+export const useApcrdaEnabled = (): boolean => useApcrdaStatus()?.enabled ?? false;
+/**
+ * The URL of one of our drawn APCRDA pictures, with the copy and drawing version, so a browser never shows a
+ * picture it kept from an older copy or drawing. Null while APCRDA features are off or not yet known.
+ */
+export function useApcrdaPicture(): ((path: string) => string) | null {
+  const st = useApcrdaStatus();
+  if (!st?.enabled) return null;
+  return (path) => apiUrl(`${path}${path.includes("?") ? "&" : "?"}v=${st.version ?? ""}`);
+}
+
+/** "16 Dec 2026", for the date of the APCRDA copy. */
+export const copyDate = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
 
 export const apiUrl = (path: string) => `${BASE}${path}`;
 export const photoUrl = (id: number) => `${BASE}/api/photos/${id}`;

@@ -102,7 +102,7 @@ function PlotForm({ initial, onSave, onCancel, label, withPhotos, photoSlot, pre
       if (near) setField("landmark", `Near ${near.name}`);
       if (p.allottedSqYd && p.village) setField("title", `${Math.round(p.allottedSqYd)} sq.yd plot in ${p.village}`);
       updateTotal();
-      setFetchMsg({ ok: true, text: `Found in APCRDA records: ${p.village ?? "—"} · ${p.allottedSqYd ?? "?"} sq.yd${p.category ? ` · ${p.category}` : ""}. We filled in the village, size, map pin${p.suggestedFacing ? `, facing (${p.suggestedFacing})` : ""} and nearest landmark. Please check them before you submit.` });
+      setFetchMsg({ ok: true, text: `Found in APCRDA records: ${p.village ?? "—"} · ${p.allottedSqYd != null ? Math.round(p.allottedSqYd) : "?"} sq.yd${p.category ? ` · ${p.category}` : ""}. We filled in the village, size, map pin${p.suggestedFacing ? `, facing (${p.suggestedFacing})` : ""} and nearest landmark. Please check them before you submit.` });
     } catch (x) {
       lastLookup.current = ""; // allow trying again
       setFetchMsg({ ok: false, text: errorText(x) });

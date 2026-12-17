@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useState } from "react";
-import { api, apiUrl, errorText, photoUrl, useApcrdaEnabled } from "../api";
+import { api, errorText, photoUrl, useApcrdaPicture } from "../api";
 import { SITE, waLink } from "../config";
 import PlotArt from "./PlotArt";
 import { isVerified } from "./Trust";
@@ -16,15 +16,15 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
   const navigate = useNavigate();
   const cmp = useCompare();
   // Thumbnail: APCRDA's medium-zoom plan view when the plot has a code, else the seller's photo, else generated art.
-  const apcrdaOn = useApcrdaEnabled();
+  const pic = useApcrdaPicture();
   const [planFailed, setPlanFailed] = useState(false);
   const [enquiring, setEnquiring] = useState(false);
   const [reachMsg, setReachMsg] = useState("");
   const [reaching, setReaching] = useState(false);
   // A private plot number is never in the page, so its picture comes by listing number and is only the wide view.
-  const plan = apcrdaOn && !planFailed
-    ? (p.plotCodeHidden ? apiUrl(`/api/apcrda/plot/${p.id}/snapshot?zoom=far`)
-      : /^[0-9A-Za-z-]{6,30}$/.test(p.plotCode) ? apiUrl(`/api/apcrda/${encodeURIComponent(p.plotCode)}/snapshot?zoom=medium`) : null) : null;
+  const plan = pic && !planFailed
+    ? (p.plotCodeHidden ? pic(`/api/apcrda/plot/${p.id}/snapshot?zoom=far`)
+      : /^[0-9A-Za-z-]{6,30}$/.test(p.plotCode) ? pic(`/api/apcrda/${encodeURIComponent(p.plotCode)}/snapshot?zoom=medium`) : null) : null;
   const sqft = Math.round(p.sizeSqYd * 9);
   const days = Math.max(0, Math.floor((Date.now() - new Date(p.approvedAt ?? p.createdAt).getTime()) / 86_400_000));
   const listed = days === 0 ? "Listed today" : days === 1 ? "Listed yesterday" : days < 60 ? `Listed ${days} days ago` : `Listed ${new Date(p.approvedAt ?? p.createdAt).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}`;
