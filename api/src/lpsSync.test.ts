@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { openDb, type Db } from "./db.js";
+import { migrate } from "./migrations.js";
 import { currentCopy } from "./lpsStore.js";
 import { LAYERS, SyncError, syncLps, type SyncOptions } from "./lpsSync.js";
 
@@ -61,7 +62,7 @@ function resetFake(plotCount = 7) {
 
 let fake: Server, root: string;
 const dbs: Db[] = [];
-const fresh = async () => { const db = await openDb(undefined, undefined); dbs.push(db); return db; };
+const fresh = async () => { const db = await openDb(undefined, undefined); dbs.push(db); await migrate(db); return db; };
 const run = (db: Db, extra: SyncOptions = {}) => syncLps(db, { root, allowedHosts: ["localhost"], delayMs: 0, retryBaseMs: 1, ...extra });
 const count = async (db: Db, table: string) => (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n;
 

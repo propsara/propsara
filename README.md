@@ -77,12 +77,12 @@ npm run lps:sync                # replace the copy
 **What the site shows from it:**
 - `GET /api/apcrda/:code`: village, plot number and category, township/sector/colony/block, earlier plot code, allotted extent, dimensions, the four neighbours, the boundary, **facing worked out from the road side**, **nearby allotments**, and burial grounds or water bodies within 1 km. `fetchedAt` is the copy date. `GET /api/apcrda/search?q=2974-11-C18` finds full codes from their last parts.
 - **Pictures:** `GET /api/apcrda/:code/snapshot?zoom=near|medium|far` (about 140 m, 1.4 km and 5.8 km across) is drawn by our server from the copy, coloured by zone with the LPS app's legend, and stored until the next sync. Plot numbers appear only in the close view. Listings whose owner hides the plot code get only the wide view, by listing id.
-- **Map overlay:** the maps' "APCRDA LPS plots" checkbox shows `GET /api/apcrda/tiles/{z}/{x}/{y}.png` (zoom 14 to 19, blocks at 14 to 15, plots from 16) with a "Zones" legend. Tiles have no plot numbers or codes.
+- **Map overlay:** the maps' "APCRDA LPS plots" checkbox, ticked by default, shows `GET /api/apcrda/tiles/{z}/{x}/{y}.png` (zoom 11 to 19: plots filled by zone at 11 to 15, with outlines from 16) with a "Zones" legend. Tiles have no plot numbers or codes.
 - `GET /api/apcrda/status` says whether this is on, with the copy date, tile URL and legend.
 
 **Rules this follows:**
 - **No personal data.** APCRDA's plot layer also holds Aadhaar numbers, names, mobile numbers, addresses and registration details. The sync asks only for a fixed list of other fields, so those never reach us.
-- **Kept in India.** The data is finer than 1 m, so under the DST geospatial guidelines (2021) the copy must be stored and processed in India: the database in Neon `aws-ap-south-1` (Mumbai) and the API in Vercel `bom1`. The sync refuses a Neon database in another region. Pictures and tiles are sent with `Cache-Control: private`, so the CDN does not keep copies elsewhere.
+- **Kept in India.** The data is finer than 1 m, so under the DST geospatial guidelines (2021) the copy must be stored and processed in India: the database in Neon `aws-ap-south-1` (Mumbai) and the API in Vercel `bom1`. Pictures and tiles are sent with `Cache-Control: private`, so the CDN does not keep copies elsewhere.
 - **No bulk access.** Nothing lists or exports plots. Lookups, searches and first drawings of a picture share a limit of 300 an hour per visitor; tiles have their own limit of 3,000 per 10 minutes.
 - **Credit.** Wherever APCRDA data is shown, the site says it comes from PropSara's copy of APCRDA's records, with the copy date and a link to the LPS app.
 - The data is indicative. The site tells buyers to confirm with APCRDA and a local advocate.

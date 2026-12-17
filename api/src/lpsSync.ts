@@ -11,7 +11,8 @@
  */
 import { z } from "zod";
 import type { Db, Tx } from "./db.js";
-import { migrateLps, toMerc, type CopyCounts, type LegendEntry } from "./lpsStore.js";
+import { toMerc, type CopyCounts, type LegendEntry } from "./lpsStore.js";
+import { MigrationError, migrate, requireMigrated } from "./migrations.js";
 
 export const DEFAULT_ROOT = "https://gis.apcrda.org/server/rest/services/APCRDAGIS";
 export const ALLOWED_HOSTS = ["gis.apcrda.org"];
@@ -170,7 +171,6 @@ export async function syncLps(db: Db, opts: SyncOptions = {}): Promise<SyncRepor
     throw new SyncError(`Could not read ${path} from APCRDA: ${(last as Error)?.message ?? last}\nNothing was changed. If APCRDA's GIS site is down, try again later.`);
   }
 
-  await migrateLps(db);
   const runId: number | null = dryRun ? null
     : (await db.query<{ id: number }>("INSERT INTO lps_sync (source) VALUES ($1) RETURNING id", [root])).rows[0].id;
 
@@ -394,13 +394,17 @@ async function main() {
 
   const { openDb } = await import("./db.js");
   const db = await openDb(url, url ? undefined : process.env.PGLITE_DIR || "./.data/pglite");
-  try { await syncLps(db, { root, dryRun, force, delayMs, log: (l) => console.log(l) }); }
+  try {
+    // The local database is brought up to date; a real one must already be, by a deploy (spec 2026-12-17-schema-migrations, R3.5).
+    if (url) await requireMigrated(db); else await migrate(db, { embedded: true });
+    await syncLps(db, { root, dryRun, force, delayMs, log: (l) => console.log(l) });
+  }
   finally { await db.close(); }
 }
 
 if (process.argv[1]?.endsWith("lpsSync.ts")) {
   main().catch((e) => {
-    console.error(e instanceof SyncError ? `\n${e.message}` : e);
+    console.error(e instanceof SyncError || e instanceof MigrationError ? `\n${e.message}` : e);
     process.exit(1);
   });
 }

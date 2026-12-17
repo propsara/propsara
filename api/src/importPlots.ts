@@ -11,7 +11,8 @@
  */
 import { readFileSync } from "node:fs";
 import { copyState, loadPlot, loadSnapshot, ZOOMS, normalizeCode, type ApcrdaPlot } from "./apcrda.js";
-import { migrate, openDb, type Db } from "./db.js";
+import { openDb, type Db } from "./db.js";
+import { migrate, requireMigrated } from "./migrations.js";
 import { FACINGS, normalizeFacing } from "./filters.js";
 import { queueAlerts } from "./alerts.js";
 import { recordPrice } from "./pricing.js";
@@ -59,7 +60,7 @@ async function main() {
 
   const url = process.env.DATABASE_URL;
   const db: Db = await openDb(url, url ? undefined : process.env.PGLITE_DIR || "./.data/pglite");
-  if (!url) await migrate(db);
+  if (url) await requireMigrated(db); else await migrate(db, { embedded: true }); // R3.4, R3.5
   console.log(`Database: ${url ? "DATABASE_URL (remote)" : "local embedded"}  |  mode: ${apply ? "APPLY" : "dry run"}  |  status: ${status}  |  hide plot code: ${hideCode}`);
 
   const user = (await db.query("SELECT id, name, phone, account_type, role FROM users WHERE id = $1", [owner])).rows[0];

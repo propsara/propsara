@@ -1,7 +1,8 @@
 /** Test helper: writes a small copy of the LPS layers straight into the lps_* tables, as a successful sync would. */
 import type { Db } from "./db.js";
 import { forgetCopy } from "./apcrda.js";
-import { migrateLps, toMerc, type CopyCounts, type LegendEntry } from "./lpsStore.js";
+import { toMerc, type CopyCounts, type LegendEntry } from "./lpsStore.js";
+import { migrate } from "./migrations.js";
 
 type LatLng = [number, number];
 export const LEGEND: LegendEntry[] = [
@@ -49,7 +50,7 @@ export const DEFAULT_FEATURES: TestFeature[] = [
 
 /** Writes the copy and makes it the one in force. Returns its version. */
 export async function insertCopy(db: Db, plots: TestPlot[] = DEFAULT_PLOTS, features: TestFeature[] = DEFAULT_FEATURES, legend: LegendEntry[] = LEGEND): Promise<number> {
-  await migrateLps(db);
+  await migrate(db); // creates the tables on a fresh test database; nothing to do on a migrated one
   await db.exec("DELETE FROM lps_plots; DELETE FROM lps_features; DELETE FROM lps_pictures;");
   let ext: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity], maxHalf = 0, objectid = 0;
   for (const p of plots) {
