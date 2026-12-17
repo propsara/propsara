@@ -57,19 +57,37 @@ Admin: `PATCH /admin/plots/:id/verification`, `GET /admin/alerts`, `PATCH /admin
 
 New listings from regular users start as `pending` and appear publicly only after an admin approves them. Editing a listing sends it back to review.
 
-## APCRDA plot-code lookup
+## APCRDA LPS records (our own copy)
 
-`GET /api/apcrda/:code` reads one plot from APCRDA's public GIS map service (`gis.apcrda.org`) and returns the village, plot number and category, township/sector/colony/block, allotted extent (sq.yd), dimensions, the four neighbours, and the boundary. The Plot Code page shows it with the boundary on a map, and the Post property form can fill itself from it.
+Plot lookups, plan-view pictures and the map's LPS plot overlay all come from **PropSara's own copy** of APCRDA's public LPS layers, the ones behind APCRDA's [GIS @ Amaravati LPS app](https://gis.apcrda.org/APCRDA/apps/lps/). Visitors' requests never reach APCRDA, and the site keeps working when APCRDA's GIS is down. The design and its reasons are in [`specs/2026-12-15-apcrda-local-copy`](specs/2026-12-15-apcrda-local-copy/).
 
-- **Off by default.** Set `APCRDA_LOOKUP=true` to enable it. `APCRDA_BASE` overrides the service URL.
-- **No personal data.** The service also holds farmer names and registration codes. The API requests an explicit list of non-personal fields only, and never stores or returns those.
-- **Gentle on their server:** single-plot lookups on demand only, results cached for 24 hours in the database, and 40 lookups per hour per visitor.
-- **What it returns:** village, plot number and category, township/sector/colony/block, earlier plot code, allotted extent, dimensions, the four neighbours, the boundary, **facing worked out from the road side**, **nearby allotments** with distances (from APCRDA's allocated-lands layer), and burial grounds or water bodies within 1 km where APCRDA records them.
-- **Snapshot:** `GET /api/apcrda/:code/snapshot` returns APCRDA's own plan view of the area (all plots with their codes, roads, allotted lands) as a PNG, cached for 7 days. The site draws the plot's outline on top and can download the result.
-- **Zoom levels:** `?zoom=near|medium|far` (about 140 m, 1.4 km and 5.8 km across). Listing cards use the **medium** picture as their thumbnail when the plot has an APCRDA code, falling back to the seller's photo and then generated artwork. Thumbnails use a small outline-only request, unknown codes are remembered for a day, and only requests that actually call APCRDA count towards the rate limit.
-- **Not available:** zoning and survey parcels exist as layers, but they only cover the older village areas, not LPS layouts.
+**Refreshing the copy.** Run the sync by hand whenever you want APCRDA's latest records (it takes a few minutes and about 55 requests):
+
+```bash
+cd api
+npm run lps:sync -- --dry-run   # download and check everything, change nothing
+npm run lps:sync                # replace the copy
+```
+
+- It reads `DATABASE_URL`, or the local embedded database when that is empty. **Stop the dev server first** when using the embedded one: only one process can open it.
+- It checks APCRDA's layers before downloading. If a layer was renamed, lost a field or changed its legend, it stops and lists what the services have now, so the code can be updated.
+- The copy is replaced in one transaction, and only when the download is complete: at least 99% of what APCRDA reports, and not much smaller than the current copy (`--force` accepts a big drop). Otherwise nothing changes. `--delay MS` sets the pause between requests (default 1000).
+- Each run is recorded, and **Admin** shows the copy date, plot count and whether the last sync failed.
+
+**What the site shows from it:**
+- `GET /api/apcrda/:code`: village, plot number and category, township/sector/colony/block, earlier plot code, allotted extent, dimensions, the four neighbours, the boundary, **facing worked out from the road side**, **nearby allotments**, and burial grounds or water bodies within 1 km. `fetchedAt` is the copy date. `GET /api/apcrda/search?q=2974-11-C18` finds full codes from their last parts.
+- **Pictures:** `GET /api/apcrda/:code/snapshot?zoom=near|medium|far` (about 140 m, 1.4 km and 5.8 km across) is drawn by our server from the copy, coloured by zone with the LPS app's legend, and stored until the next sync. Plot numbers appear only in the close view. Listings whose owner hides the plot code get only the wide view, by listing id.
+- **Map overlay:** the maps' "APCRDA LPS plots" checkbox shows `GET /api/apcrda/tiles/{z}/{x}/{y}.png` (zoom 14 to 19, blocks at 14 to 15, plots from 16) with a "Zones" legend. Tiles have no plot numbers or codes.
+- `GET /api/apcrda/status` says whether this is on, with the copy date, tile URL and legend.
+
+**Rules this follows:**
+- **No personal data.** APCRDA's plot layer also holds Aadhaar numbers, names, mobile numbers, addresses and registration details. The sync asks only for a fixed list of other fields, so those never reach us.
+- **Kept in India.** The data is finer than 1 m, so under the DST geospatial guidelines (2021) the copy must be stored and processed in India: the database in Neon `aws-ap-south-1` (Mumbai) and the API in Vercel `bom1`. The sync refuses a Neon database in another region. Pictures and tiles are sent with `Cache-Control: private`, so the CDN does not keep copies elsewhere.
+- **No bulk access.** Nothing lists or exports plots. Lookups, searches and first drawings of a picture share a limit of 300 an hour per visitor; tiles have their own limit of 3,000 per 10 minutes.
+- **Credit.** Wherever APCRDA data is shown, the site says it comes from PropSara's copy of APCRDA's records, with the copy date and a link to the LPS app.
 - The data is indicative. The site tells buyers to confirm with APCRDA and a local advocate.
-- Make sure you are allowed to use the service this way before you enable it in production.
+
+**Settings.** `APCRDA_LOOKUP=false` turns all of this off; otherwise it is on whenever a copy exists. `APCRDA_GIS_ROOT` is used only by the sync and defaults to APCRDA's service root. With no copy, the site works normally and hides these features.
 
 ## Price transparency and comparing
 
@@ -93,7 +111,7 @@ Settings (API): `APP_URL`, `MAIL_FROM` and either `RESEND_API_KEY` or `SMTP_URL`
 
 One Vercel project with two services (see `vercel.json`), plus a Neon database. Both are served from one domain: `/api/*` goes to the Express service (`api/`) and everything else to the Vite app (`web/`), so no CORS or API URL setup is needed.
 
-1. **Neon**: create a project at neon.tech and copy the **pooled** connection string.
+1. **Neon**: create a project at neon.tech **in the AWS Asia Pacific (Mumbai) region, `aws-ap-south-1`**, and copy the **pooled** connection string. The APCRDA copy must be stored in India (see above).
 2. **Vercel**: import the repo as a single project (leave the root directory as the repo root). Vercel reads `vercel.json` and builds both services.
 3. Add environment variables to the project:
    - `DATABASE_URL`: the Neon connection string
@@ -103,7 +121,8 @@ One Vercel project with two services (see `vercel.json`), plus a Neon database. 
    - `WHATSAPP_NUMBER`: your business WhatsApp number for phone verification (optionally `WHATSAPP_VERIFY_TOKEN` and `WHATSAPP_APP_SECRET`)
    - `VITE_WHATSAPP`, `VITE_PHONE`: your contact numbers (used at build time)
    - `SEED_SAMPLES=true` only if you want the sample listings in production (off by default)
-4. Deploy, then check `https://<your-domain>/api/health`.
+4. Before the first deploy that serves APCRDA data, fill the copy from your machine: `cd api && DATABASE_URL=<Neon string> npm run lps:sync`. Until then those features stay hidden.
+5. Deploy, then check `https://<your-domain>/api/health` and that `/api/apcrda/status` shows the copy. The API's functions must run in `bom1` (Mumbai): check the `x-vercel-id` response header.
 
 No service calls another service (the browser calls `/api` through the public rewrite), so there are no bindings. Rate limits are kept in memory per serverless instance, so they are a soft guard, not a strict one.
 
