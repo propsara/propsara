@@ -1,34 +1,42 @@
-import { Router, type Request, type Response } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import type { Db } from "./db.js";
 import type { Config } from "./config.js";
 import { HttpError } from "./http.js";
+import { currentCopy, fromMerc, toMerc, type Copy } from "./lpsStore.js";
+import { blankTile, cssColor, drawsNothing, fillPattern, legendMatcher, renderFrame, RENDER_VERSION, type Bbox } from "./lpsRender.js";
 
 /**
- * Look up an LPS plot by code in APCRDA's public GIS map service.
+ * LPS plot details, pictures and map tiles, all from PropSara's own copy of APCRDA's layers (spec 2026-12-15-apcrda-local-copy).
+ * The copy is made by `npm run lps:sync`; nothing here contacts APCRDA (R3.1, R6.6).
  *
- * Only these fields are ever requested. The plot layer also holds the farmer's name (farmer_n)
- * and registration codes; they are deliberately NOT requested, stored or returned.
+ * The copy holds no personal data: the sync never requests it (R2).
  */
-const OUT_FIELDS = [
-  "plot_code", "plot_code_old", "plot_no", "plot_categ", "alloted_ex", "polylength", "polywidth", "village", "lpsvillage",
-  "sector", "colony", "block", "township", "regcode_n", "regcode_e", "regcode_s", "regcode_w",
-].join(",");
 
-/** Other layers of the same service, used for context (none of them hold personal data). */
-const LAYER_ALLOCATED = 0, LAYER_ROADS = 2, LAYER_BURIAL = 3, LAYER_WATER = 4;
-const CACHE_VERSION = 4;
-/** Bump when the wider picture frames change, so older cached pictures are not reused. */
-const WIDE_FRAME_VERSION = 2;
-/** How long a stored copy counts as fresh. After that we refetch, but keep serving the old copy if APCRDA is down. */
-const PLOT_FRESH_DAYS = 7;
-const SNAPSHOT_FRESH_DAYS = 30;
-/** Copies nobody has refreshed for this long are deleted, so storage stays bounded. */
-const PLOT_KEEP_DAYS = 90;
-const SNAPSHOT_KEEP_DAYS = 180;
-const TIMEOUT_MS = 8000;
 const SNAP_W = 800, SNAP_H = 600;
+/** Pictures nobody has looked at for this long are deleted, and drawn again on demand (R4.5). */
+const PICTURE_KEEP_DAYS = 180;
+const COPY_CACHE_MS = 60_000;
+/** The copy's extent as [[south, west], [north, east]], or null before any plot is copied. */
+function extentBounds(copy: Copy): [[number, number], [number, number]] | null {
+  const e = copy.counts.extent;
+  if (!e) return null;
+  const sw = fromMerc(e[0], e[1]), ne = fromMerc(e[2], e[3]);
+  const down = (v: number) => Math.floor(v * 1e5) / 1e5, up = (v: number) => Math.ceil(v * 1e5) / 1e5; // outward, so no edge is cut
+  return [[down(sw.lat), down(sw.lng)], [up(ne.lat), up(ne.lng)]];
+}
+
+/** From 11, where the whole capital region fits a phone screen, the overlay reads as a zoning map (D9). */
+export const TILE_ZOOMS = { min: 11, max: 19 } as const;
+/**
+ * Tiles up to this zoom cover many plots (up to 0.7 s to draw), but there are few of them (46 cover the copy), so
+ * the server keeps them in memory. A client that ignores its cache then cannot make the server redraw them.
+ */
+const MEMORY_TILE_MAX_ZOOM = 13;
+const MEMORY_TILES_MAX = 200;
+const memoryTiles = new WeakMap<Db, Map<string, Buffer>>();
+const NOT_FOUND = "No plot found with that code in APCRDA records";
 
 /** Plot codes look like 13-535-2974-11-C18. Letters, digits and dashes only. */
 export function normalizeCode(raw: string): string {
@@ -39,24 +47,6 @@ export function normalizeCode(raw: string): string {
 
 /** A full code has five parts (13-535-2974-11-C18). Fewer parts is a partial code, matched against the end. */
 export const isFullCode = (code: string) => code.split("-").length >= 5;
-
-const num = z.number().nullable().optional();
-const str = z.string().nullable().optional();
-const ring = z.array(z.array(z.number()).min(2));
-const geometry = z.object({ rings: z.array(ring) }).nullable().optional();
-
-const plotFeature = z.object({
-  attributes: z.object({
-    plot_code: z.string(), plot_code_old: str, plot_no: num, plot_categ: str, alloted_ex: num, polylength: num, polywidth: num,
-    village: str, lpsvillage: str, sector: num, colony: num, block: num, township: num,
-    regcode_n: str, regcode_e: str, regcode_s: str, regcode_w: str,
-  }),
-  geometry,
-});
-const plotResponse = z.object({ features: z.array(plotFeature).optional(), error: z.unknown().optional() });
-const contextResponse = z.object({
-  features: z.array(z.object({ attributes: z.record(z.string(), z.unknown()), geometry })).optional(), error: z.unknown().optional(),
-});
 
 type Direction = "North" | "East" | "South" | "West";
 export interface ApcrdaPlot {
@@ -88,9 +78,6 @@ export interface ApcrdaPlot {
 }
 
 // ---------- geometry helpers ----------
-const R = 6378137;
-const toMerc = (lat: number, lng: number) => ({ x: (lng * Math.PI * R) / 180, y: Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * R });
-
 export const ZOOMS = ["near", "medium", "far"] as const;
 export type Zoom = (typeof ZOOMS)[number];
 const ZOOM_LABEL: Record<Zoom, string> = { near: "Close", medium: "Medium", far: "Wide" };
@@ -108,7 +95,7 @@ export function snapshotFrame(boundary: [number, number][], zoom: Zoom = "near")
   const hw = zoom === "near" ? Math.min(250, Math.max(70, side * 2.2)) : ZOOM_HALF_WIDTH_M[zoom];
   const hh = (hw * SNAP_H) / SNAP_W;
   const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-  const bbox: [number, number, number, number] = [cx - hw, cy - hh, cx + hw, cy + hh];
+  const bbox: Bbox = [cx - hw, cy - hh, cx + hw, cy + hh];
   const polygonPx = pts.map((p) => [
     Math.round(((p.x - bbox[0]) / (bbox[2] - bbox[0])) * SNAP_W * 10) / 10,
     Math.round(((bbox[3] - p.y) / (bbox[3] - bbox[1])) * SNAP_H * 10) / 10,
@@ -139,35 +126,6 @@ export function distanceToPolygonM(lat0: number, lng0: number, rings: number[][]
   return best;
 }
 
-// ---------- reading the service ----------
-const layerUrl = (base: string) => {
-  const m = /^(.*)\/(\d+)\/?$/.exec(base);
-  if (!m) throw new Error("APCRDA_BASE must end with /<layer id>");
-  return { service: m[1], layerId: Number(m[2]) };
-};
-
-async function getJson(url: URL): Promise<unknown> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept: "application/json" } });
-  if (!res.ok) throw new HttpError(502, "APCRDA's map service returned an error. Try again later.");
-  return res.json();
-}
-
-async function nearbyFeatures(service: string, layer: number, fields: string, c: { lat: number; lng: number }, radiusM: number) {
-  const url = new URL(`${service}/${layer}/query`);
-  url.search = new URLSearchParams({
-    geometry: `${c.lng},${c.lat}`, geometryType: "esriGeometryPoint", inSR: "4326", distance: String(radiusM), units: "esriSRUnit_Meter",
-    spatialRel: "esriSpatialRelIntersects", outFields: fields, returnGeometry: "true", outSR: "4326", maxAllowableOffset: "0.00003",
-    resultRecordCount: "50", f: "json",
-  }).toString();
-  const parsed = contextResponse.safeParse(await getJson(url));
-  if (!parsed.success || parsed.data.error) throw new Error("unexpected answer");
-  return (parsed.data.features ?? []).map((f) => ({
-    attrs: f.attributes,
-    distanceM: f.geometry?.rings ? Math.round(distanceToPolygonM(c.lat, c.lng, f.geometry.rings)) : Infinity,
-  })).filter((f) => Number.isFinite(f.distanceM));
-}
-
-const clean = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const PLOT_CODE_LIKE = /^\d{2}-[\d-]+-[A-Za-z]\d+$/;
 
 function roadSides(n: ApcrdaPlot["neighbours"]): ApcrdaPlot["roadSides"] {
@@ -193,221 +151,189 @@ function facingFrom(sides: ApcrdaPlot["roadSides"]): string | null {
   return [...sides].sort((a, b) => (b.widthM ?? 0) - (a.widthM ?? 0))[0].direction;
 }
 
-/** One plot from the plot layer, with the given fields and its outline. Throws clear HttpErrors. */
-async function queryPlot(base: string, code: string, outFields: string) {
-  const { service, layerId } = layerUrl(base);
-  const url = new URL(`${service}/${layerId}/query`);
-  // The code is validated to [0-9A-Z-] so it cannot break out of the quoted SQL string.
-  url.search = new URLSearchParams({
-    where: `plot_code='${code}'`, outFields, returnGeometry: "true", outSR: "4326", resultRecordCount: "1", f: "json",
-  }).toString();
+// ---------- the copy in force ----------
 
-  let json: unknown;
-  try { json = await getJson(url); }
-  catch (e) {
-    if (e instanceof HttpError) throw e;
-    throw new HttpError(504, "APCRDA's map service did not respond. Try again later.");
-  }
-  const parsed = plotResponse.safeParse(json);
-  if (!parsed.success || parsed.data.error) throw new HttpError(502, "APCRDA's map service returned an unexpected answer.");
-  const f = parsed.data.features?.[0];
-  if (!f) throw new HttpError(404, "No plot found with that code in APCRDA records");
-  return f;
+export interface CopyState { copy: Copy | null; zones: Set<string> }
+const copyCache = new WeakMap<Db, { at: number; state: Promise<CopyState> }>();
+
+/** The current copy and the zones its plots use, cached for a minute (design section 9). */
+export function copyState(db: Db): Promise<CopyState> {
+  const hit = copyCache.get(db);
+  if (hit && Date.now() - hit.at < COPY_CACHE_MS) return hit.state;
+  const state = (async () => {
+    const copy = await currentCopy(db);
+    const zones = copy ? new Set((await db.query<{ zone: string }>("SELECT DISTINCT zone FROM lps_plots WHERE zone IS NOT NULL")).rows.map((r) => r.zone)) : new Set<string>();
+    return { copy, zones };
+  })();
+  state.catch(() => copyCache.delete(db));
+  copyCache.set(db, { at: Date.now(), state });
+  return state;
+}
+/** Forget the cached copy, after a sync in the same process (tests). */
+export const forgetCopy = (db: Db) => void copyCache.delete(db);
+
+/** APCRDA features are on when not switched off and the copy has plots (R6.1, R6.2). */
+export async function apcrdaEnabled(db: Db, cfg: Config): Promise<boolean> {
+  if (!cfg.apcrdaLookup) return false;
+  const { copy } = await copyState(db);
+  return !!copy && copy.counts.plots > 0;
 }
 
-/** Plots whose code contains the given last parts, e.g. 2955-7-C18 (the same match APCRDA's own search uses). Several villages can share one, so this returns a short list. */
-export async function searchCodes(base: string, suffix: string): Promise<{ code: string; village: string | null }[]> {
-  const { service, layerId } = layerUrl(base);
-  const url = new URL(`${service}/${layerId}/query`);
-  // The suffix is validated to [0-9A-Z-], so it cannot break out of the quoted SQL string.
-  url.search = new URLSearchParams({
-    where: `UPPER(plot_code) LIKE '%${suffix}%'`, outFields: "plot_code,village", returnGeometry: "false", resultRecordCount: "20", f: "json",
-  }).toString();
-  let json: unknown;
-  try { json = await getJson(url); }
-  catch (e) {
-    if (e instanceof HttpError) throw e;
-    throw new HttpError(504, "APCRDA's map service did not respond. Try again later.");
-  }
-  const parsed = plotResponse.safeParse(json);
-  if (!parsed.success || parsed.data.error) throw new HttpError(502, "APCRDA's map service returned an unexpected answer.");
-  return (parsed.data.features ?? []).map((f) => ({ code: f.attributes.plot_code, village: (f.attributes.village as string | null | undefined) ?? null }));
+async function requireCopy(db: Db, cfg: Config): Promise<Copy> {
+  const { copy } = await copyState(db);
+  if (!cfg.apcrdaLookup || !copy || copy.counts.plots <= 0) throw new HttpError(503, "APCRDA plot lookup is not enabled");
+  return copy;
 }
 
-/** The service gives [lng, lat]; we use [lat, lng]. */
-const outline = (f: { geometry?: { rings: number[][][] } | null }) => (f.geometry?.rings?.[0] ?? []).map((p) => [p[1], p[0]] as [number, number]);
+// ---------- lookups (R3) ----------
 
-/** Just the plot outline: one small request, used for thumbnails so they don't trigger the full lookup. */
-export async function fetchBoundary(base: string, code: string): Promise<[number, number][]> {
-  return outline(await queryPlot(base, code, "plot_code"));
+interface PlotRow {
+  code: string; code_old: string | null; plot_no: number | null; category: string | null; village: string | null;
+  township: number | null; sector: number | null; colony: number | null; block: number | null;
+  allotted_sq_yd: number | null; length_ft: number | null; width_ft: number | null;
+  nbr_n: string | null; nbr_e: string | null; nbr_s: string | null; nbr_w: string | null;
+  rings: [number, number][][]; lat: number; lng: number;
 }
 
-export async function fetchPlot(base: string, code: string): Promise<ApcrdaPlot> {
-  const { service } = layerUrl(base);
-  const f = await queryPlot(base, code, OUT_FIELDS);
+/** Allotted lands, burial grounds and water bodies near a point, from the copy (R3.3). */
+async function nearby(db: Db, c: { lat: number; lng: number }) {
+  const m = toMerc(c.lat, c.lng);
+  const k = 1 / Math.cos((c.lat * Math.PI) / 180); // Mercator metres per ground metre
+  const r = 1500 * k;
+  const { rows } = await db.query<{ layer: string; name: string | null; kind: string | null; geom: { rings?: [number, number][][] } }>(
+    `SELECT layer, name, kind, geom FROM lps_features
+     WHERE layer IN ('allotted', 'burial', 'water') AND maxx >= $1 AND minx <= $2 AND maxy >= $3 AND miny <= $4 ORDER BY id`,
+    [m.x - r, m.x + r, m.y - r, m.y + r]);
+  const measured = rows.flatMap((f) => {
+    if (!f.geom.rings?.length) return [];
+    const d = Math.round(distanceToPolygonM(c.lat, c.lng, f.geom.rings.map((ring) => ring.map(([lat, lng]) => [lng, lat]))));
+    return Number.isFinite(d) ? [{ ...f, distanceM: d }] : [];
+  });
+  const seen = new Set<string>();
+  const allocations = measured
+    .filter((f) => f.layer === "allotted" && f.name && f.distanceM <= 1500)
+    .sort((p, q) => p.distanceM - q.distanceM)
+    .filter((f) => (seen.has(f.name!) ? false : (seen.add(f.name!), true)))
+    .slice(0, 8)
+    .map((f) => ({ name: f.name!, kind: f.kind, distanceM: f.distanceM }));
+  const hazards = measured
+    .filter((f) => (f.layer === "burial" || f.layer === "water") && f.distanceM <= 1000)
+    .map((f) => ({ kind: f.layer === "burial" ? "Burial ground" as const : "Water body" as const, name: f.name, distanceM: f.distanceM }))
+    .sort((p, q) => p.distanceM - q.distanceM)
+    .slice(0, 5);
+  return { allocations, hazards };
+}
 
-  const a = f.attributes;
-  const boundary = outline(f);
-  const pts = boundary.length > 1 ? boundary.slice(0, -1) : boundary; // the last point repeats the first
-  const center = pts.length
-    ? { lat: pts.reduce((s, p) => s + p[0], 0) / pts.length, lng: pts.reduce((s, p) => s + p[1], 0) / pts.length }
-    : null;
-  const neighbours = { north: a.regcode_n ?? null, east: a.regcode_e ?? null, south: a.regcode_s ?? null, west: a.regcode_w ?? null };
+/** Copy and drawing version, e.g. "4.2". Tile and picture URLs carry it, so browsers fetch again when either changes. */
+export const pictureVersion = (copy: Copy) => `${copy.id}.${RENDER_VERSION}`;
+
+function toApcrdaPlot(r: PlotRow, near: Awaited<ReturnType<typeof nearby>>, version: string): ApcrdaPlot {
+  const boundary = r.rings[0] ?? [];
+  const neighbours = { north: r.nbr_n, east: r.nbr_e, south: r.nbr_s, west: r.nbr_w };
   const sides = roadSides(neighbours);
-
-  // Context from other layers. If any of it fails the plot itself is still returned.
-  let allocations: ApcrdaPlot["allocations"] = [], hazards: ApcrdaPlot["hazards"] = [];
-  if (center) {
-    const [al, bu, wa] = await Promise.allSettled([
-      nearbyFeatures(service, LAYER_ALLOCATED, "label,type", center, 1500),
-      nearbyFeatures(service, LAYER_BURIAL, "descr,village", center, 1000),
-      nearbyFeatures(service, LAYER_WATER, "remarks,village", center, 1000),
-    ]);
-    if (al.status === "fulfilled") {
-      const seen = new Set<string>();
-      allocations = al.value
-        .map((x) => ({ name: clean(x.attrs.label), kind: clean(x.attrs.type), distanceM: x.distanceM }))
-        .filter((x): x is { name: string; kind: string | null; distanceM: number } => !!x.name)
-        .sort((p, q) => p.distanceM - q.distanceM)
-        .filter((x) => (seen.has(x.name) ? false : (seen.add(x.name), true)))
-        .slice(0, 8);
-    }
-    const hz = (r: PromiseSettledResult<Awaited<ReturnType<typeof nearbyFeatures>>>, kind: "Burial ground" | "Water body", key: string) =>
-      r.status === "fulfilled" ? r.value.map((x) => ({ kind, name: clean(x.attrs[key]), distanceM: x.distanceM })) : [];
-    hazards = [...hz(bu, "Burial ground", "descr"), ...hz(wa, "Water body", "remarks")].sort((p, q) => p.distanceM - q.distanceM).slice(0, 5);
-  }
-
+  const center = { lat: r.lat, lng: r.lng };
   const snapshots = ZOOMS.flatMap((zoom) => {
     const fr = snapshotFrame(boundary, zoom);
-    return fr ? [{ zoom, label: ZOOM_LABEL[zoom], path: `/api/apcrda/${a.plot_code}/snapshot?zoom=${zoom}`, width: fr.width, height: fr.height, polygonPx: fr.polygonPx, groundWidthM: fr.groundWidthM }] : [];
+    return fr ? [{ zoom, label: ZOOM_LABEL[zoom], path: `/api/apcrda/${r.code}/snapshot?zoom=${zoom}&v=${version}`, width: fr.width, height: fr.height, polygonPx: fr.polygonPx, groundWidthM: fr.groundWidthM }] : [];
   });
   return {
-    v: CACHE_VERSION,
-    plotCode: a.plot_code,
-    codeOld: clean(a.plot_code_old),
-    plotNo: a.plot_no ?? null,
-    category: a.plot_categ ?? null,
-    village: a.lpsvillage ?? a.village ?? null,
-    township: a.township ?? null,
-    sector: a.sector ?? null,
-    colony: a.colony ?? null,
-    block: a.block ?? null,
-    allottedSqYd: a.alloted_ex ?? null,
-    lengthFt: a.polylength == null ? null : Math.round(a.polylength * 10) / 10,
-    widthFt: a.polywidth == null ? null : Math.round(a.polywidth * 10) / 10,
+    v: 5,
+    plotCode: r.code,
+    codeOld: r.code_old,
+    plotNo: r.plot_no,
+    category: r.category,
+    village: r.village,
+    township: r.township,
+    sector: r.sector,
+    colony: r.colony,
+    block: r.block,
+    allottedSqYd: r.allotted_sq_yd,
+    lengthFt: r.length_ft == null ? null : Math.round(r.length_ft * 10) / 10,
+    widthFt: r.width_ft == null ? null : Math.round(r.width_ft * 10) / 10,
     neighbours,
     roadSides: sides,
     suggestedFacing: facingFrom(sides),
-    allocations,
-    hazards,
+    allocations: near.allocations,
+    hazards: near.hazards,
     boundary,
     center,
-    mapsLink: center ? `https://www.google.com/maps?q=${center.lat.toFixed(6)},${center.lng.toFixed(6)}` : null,
+    mapsLink: `https://www.google.com/maps?q=${center.lat.toFixed(6)},${center.lng.toFixed(6)}`,
     snapshots,
     source: "APCRDA GIS",
   };
 }
 
-const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
-/** The plan view APCRDA draws for the frame: all plots with their codes, roads and allotted lands. */
-export async function fetchSnapshot(base: string, bbox: [number, number, number, number]): Promise<Buffer> {
-  const { service, layerId } = layerUrl(base);
-  const url = new URL(`${service}/export`);
-  url.search = new URLSearchParams({
-    bbox: bbox.join(","), bboxSR: "3857", imageSR: "3857", size: `${SNAP_W},${SNAP_H}`, dpi: "96", format: "png", transparent: "false",
-    layers: `show:${LAYER_ALLOCATED},${LAYER_ROADS},${layerId}`, f: "image",
-  }).toString();
-  let buf: Buffer;
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS * 2) });
-    if (!res.ok) throw new HttpError(502, "APCRDA's map service returned an error. Try again later.");
-    buf = Buffer.from(await res.arrayBuffer());
-  } catch (e) {
-    if (e instanceof HttpError) throw e;
-    throw new HttpError(504, "APCRDA's map service did not respond. Try again later.");
-  }
-  if (buf.length < 100 || buf.length > 2_000_000 || !buf.subarray(0, 8).equals(PNG_MAGIC)) {
-    throw new HttpError(502, "APCRDA's map service returned an unexpected image.");
-  }
-  return buf;
+/** One plot's details from the copy. `fetchedAt` is when the copy was made (R3.5). Throws 404 for an unknown code (R3.4). */
+export async function loadPlot(db: Db, code: string) {
+  const { copy } = await copyState(db);
+  const row = (await db.query<PlotRow>(
+    `SELECT code, code_old, plot_no, category, village, township, sector, colony, block, allotted_sq_yd, length_ft, width_ft,
+            nbr_n, nbr_e, nbr_s, nbr_w, rings, lat, lng FROM lps_plots WHERE code = $1`, [code])).rows[0];
+  if (!row || !copy) throw new HttpError(404, NOT_FOUND);
+  const plot = toApcrdaPlot(row, await nearby(db, { lat: row.lat, lng: row.lng }), pictureVersion(copy));
+  return { plot, fetchedAt: copy.finishedAt, cached: true, stale: false };
 }
+
+/** Plots whose code contains the given parts, e.g. 2955-7-C18. Several villages can share one, so this returns a short list (R3.2). */
+export async function searchCodes(db: Db, q: string): Promise<{ code: string; village: string | null }[]> {
+  // q is limited to [0-9A-Z-] by normalizeCode, so it holds no LIKE wildcards; it is passed as a parameter.
+  const { rows } = await db.query<{ code: string; village: string | null }>(
+    "SELECT code, village FROM lps_plots WHERE code LIKE '%' || $1 || '%' ORDER BY code LIMIT 20", [q]);
+  return rows;
+}
+
+// ---------- pictures (R4) ----------
+
+const pictureKey = (code: string, zoom: Zoom) => `${code}|${zoom}|r${RENDER_VERSION}`;
+const copyDate = (copy: Copy) => new Date(copy.finishedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
 type Gate = () => Promise<void>;
 const noGate: Gate = async () => {};
-const isNotFound = (e: unknown) => e instanceof HttpError && e.status === 404;
-const snapshotKey = (code: string, zoom: Zoom) => (zoom === "near" ? code : `${code}|${zoom}|w${WIDE_FRAME_VERSION}`); // close views keep the original key
 
-/** The plot's details: from our stored copy when fresh, otherwise from APCRDA (and stored). */
-export async function loadPlot(db: Db, cfg: Config, code: string, gate: Gate = noGate) {
-  const row = (await db.query(
-    `SELECT data, fetched_at, fetched_at > now() - interval '${PLOT_FRESH_DAYS} days' AS fresh FROM apcrda_cache WHERE code = $1`, [code])).rows[0];
-  const usable = row?.data?.v === CACHE_VERSION;
-  if (usable && row.fresh) return { plot: row.data as ApcrdaPlot, fetchedAt: row.fetched_at as string, cached: true, stale: false };
-  try {
-    await gate();
-    const plot = await fetchPlot(cfg.apcrdaBase, code);
-    await db.query(
-      `INSERT INTO apcrda_cache (code, data, fetched_at) VALUES ($1, $2::jsonb, now())
-       ON CONFLICT (code) DO UPDATE SET data = EXCLUDED.data, fetched_at = now()`, [code, JSON.stringify(plot)]);
-    return { plot, fetchedAt: new Date().toISOString(), cached: false, stale: false };
-  } catch (e) {
-    // APCRDA is down or we are rate limited: an older copy is better than an error. "Not found" is a real answer.
-    if (usable && !isNotFound(e)) return { plot: row.data as ApcrdaPlot, fetchedAt: row.fetched_at as string, cached: true, stale: true };
-    throw e;
-  }
+/** One plan-view picture: stored if drawn already for this copy, otherwise drawn from the copy and stored. */
+export async function loadSnapshot(db: Db, code: string, zoom: Zoom, gate: Gate = noGate): Promise<Buffer> {
+  const { copy } = await copyState(db);
+  if (!copy) throw new HttpError(404, NOT_FOUND);
+  const key = pictureKey(code, zoom);
+  const stored = (await db.query<{ png: Uint8Array }>("SELECT png FROM lps_pictures WHERE key = $1 AND sync_id = $2", [key, copy.id])).rows[0];
+  if (stored) return Buffer.from(stored.png);
+
+  const row = (await db.query<{ rings: [number, number][][] }>("SELECT rings FROM lps_plots WHERE code = $1", [code])).rows[0];
+  if (!row) throw new HttpError(404, NOT_FOUND);
+  const frame = snapshotFrame(row.rings[0] ?? [], zoom);
+  if (!frame) throw new HttpError(404, "No map picture available for this plot");
+  await gate();
+  const png = await renderFrame(db, {
+    bbox: frame.bbox, width: frame.width, height: frame.height,
+    plotNumbers: zoom === "near", names: true, transparent: false, legend: copy.legend,
+    credit: `Drawn by PropSara from APCRDA LPS records, copy of ${copyDate(copy)}`,
+  });
+  await db.query(
+    `INSERT INTO lps_pictures (key, png, sync_id, drawn_at) VALUES ($1, $2, $3, now())
+     ON CONFLICT (key) DO UPDATE SET png = EXCLUDED.png, sync_id = EXCLUDED.sync_id, drawn_at = now()`, [key, png, copy.id]);
+  return png;
 }
 
-/** One plan-view picture: from our stored copy when fresh, otherwise from APCRDA (and stored). */
-export async function loadSnapshot(db: Db, cfg: Config, code: string, zoom: Zoom, gate: Gate = noGate): Promise<Buffer> {
-  const key = snapshotKey(code, zoom);
-  const row = (await db.query(
-    `SELECT png, octet_length(png) AS len, fetched_at > now() - interval '${SNAPSHOT_FRESH_DAYS} days' AS fresh,
-            fetched_at > now() - interval '1 day' AS recent FROM apcrda_snapshots WHERE code = $1`, [key])).rows[0];
-  // An empty picture is a remembered "not found" (kept for a day) so unknown codes don't keep hitting APCRDA.
-  if (row && row.len === 0 && row.recent) throw new HttpError(404, "No plot found with that code in APCRDA records");
-  if (row && row.len > 0 && row.fresh) return Buffer.from(row.png);
-
-  const save = (png: Buffer) => db.query(
-    `INSERT INTO apcrda_snapshots (code, png, fetched_at) VALUES ($1, $2, now())
-     ON CONFLICT (code) DO UPDATE SET png = EXCLUDED.png, fetched_at = now()`, [key, png]);
-  try {
-    await gate();
-    // The outline comes from our stored plot record if we have one; otherwise one small request for just the outline.
-    const stored = (await db.query("SELECT data FROM apcrda_cache WHERE code = $1", [code])).rows[0];
-    let boundary: [number, number][];
-    try { boundary = stored?.data?.boundary ?? (await fetchBoundary(cfg.apcrdaBase, code)); }
-    catch (e) { if (isNotFound(e)) await save(Buffer.alloc(0)); throw e; }
-    const frame = snapshotFrame(boundary, zoom);
-    if (!frame) throw new HttpError(404, "No map picture available for this plot");
-    const png = await fetchSnapshot(cfg.apcrdaBase, frame.bbox);
-    await save(png);
-    return png;
-  } catch (e) {
-    if (row && row.len > 0 && !isNotFound(e)) return Buffer.from(row.png); // keep showing the older picture
-    throw e;
-  }
-}
-
-/** Deletes copies nobody has refreshed for months. */
+/** Deletes pictures from older copies and ones drawn long ago (R4.5). */
 export async function pruneApcrda(db: Db): Promise<void> {
-  await db.query(`DELETE FROM apcrda_snapshots WHERE fetched_at < now() - interval '${SNAPSHOT_KEEP_DAYS} days'`);
-  await db.query(`DELETE FROM apcrda_cache WHERE fetched_at < now() - interval '${PLOT_KEEP_DAYS} days'`);
+  const { copy } = await copyState(db);
+  // Old, from an earlier copy, or drawn by an earlier version of the renderer.
+  await db.query(`DELETE FROM lps_pictures WHERE drawn_at < now() - interval '${PICTURE_KEEP_DAYS} days' OR sync_id <> $1 OR key NOT LIKE $2`,
+    [copy?.id ?? -1, `%|r${RENDER_VERSION}`]);
 }
 
 /**
- * Fetches a plot's details and all three pictures ahead of time, so the first visitor never waits.
+ * Draws a plot's three pictures ahead of time, so the first visitor never waits.
  * Best effort: failures are ignored and the budget stops it from holding up the caller.
  */
 export async function warmApcrda(db: Db, cfg: Config, rawCode: string, budgetMs = 15000): Promise<void> {
-  if (!cfg.apcrdaLookup || !rawCode) return;
+  if (!rawCode) return;
   let code: string;
   try { code = normalizeCode(rawCode); } catch { return; }
+  try { if (!(await apcrdaEnabled(db, cfg))) return; } catch { return; }
   const work = (async () => {
-    try {
-      await loadPlot(db, cfg, code);
-      for (const zoom of ZOOMS) await loadSnapshot(db, cfg, code, zoom);
-    } catch { /* best effort: the pictures load on demand instead */ }
+    try { for (const zoom of ZOOMS) await loadSnapshot(db, code, zoom); }
+    catch { /* best effort: the pictures are drawn on demand instead */ }
     try { await pruneApcrda(db); } catch { /* housekeeping only */ }
   })();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -415,71 +341,142 @@ export async function warmApcrda(db: Db, cfg: Config, rawCode: string, budgetMs 
   clearTimeout(timer);
 }
 
-/** Forgets what we stored for a plot and fetches it again (for when APCRDA has changed its records). */
+/** Admin "Redraw pictures": forgets a plot's pictures and draws them again from the copy (R6.5). */
 export async function refreshApcrda(db: Db, cfg: Config, rawCode: string): Promise<void> {
   const code = normalizeCode(rawCode);
-  await db.query("DELETE FROM apcrda_snapshots WHERE code = $1 OR code LIKE $2", [code, `${code}|%`]);
-  await db.query("DELETE FROM apcrda_cache WHERE code = $1", [code]);
+  await db.query("DELETE FROM lps_pictures WHERE key LIKE $1", [`${code}|%`]);
   await warmApcrda(db, cfg, code, 25000);
 }
 
+/** For the Admin page (R6.4). */
+export async function apcrdaStats(db: Db) {
+  const { copy } = await copyState(db);
+  const pics = (await db.query<{ n: number; b: number }>("SELECT count(*)::int AS n, coalesce(sum(octet_length(png)), 0)::float8 AS b FROM lps_pictures")).rows[0];
+  const last = (await db.query("SELECT ok, finished_at, error FROM lps_sync ORDER BY id DESC LIMIT 1")).rows[0];
+  return {
+    apcrdaPictures: pics.n,
+    apcrdaMegabytes: Math.round((pics.b / 1e6) * 10) / 10,
+    apcrdaCopy: {
+      copiedAt: copy?.finishedAt ?? null,
+      plots: copy?.counts.plots ?? 0,
+      codes: copy?.counts.codes ?? 0,
+      lastSync: last ? { ok: last.ok, finishedAt: last.finished_at ? new Date(last.finished_at).toISOString() : null, error: last.error } : null,
+    },
+  };
+}
+
+// ---------- map tiles (R5) ----------
+const WORLD = 20037508.342789244;
+
+/** The Web Mercator box of a standard 256-pixel map tile. */
+export function tileBbox(z: number, x: number, y: number): Bbox {
+  const size = (2 * WORLD) / 2 ** z;
+  const minx = -WORLD + x * size, maxy = WORLD - y * size;
+  return [minx, maxy - size, minx + size, maxy];
+}
+
+// ---------- routes ----------
+
 export function apcrdaRouter(db: Db, cfg: Config) {
   const r = Router();
-  // Only requests that actually call APCRDA are limited; anything served from our stored copies is free.
-  const limiter = cfg.rateLimit
-    ? rateLimit({
-      windowMs: 60 * 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false,
-      handler: (_req, _res, next) => next(new HttpError(429, "Too many lookups. Please try again later.")),
-    })
-    : (_q: unknown, _s: unknown, n: () => void) => n();
-  const throttle = (req: Request, res: Response): Gate => () =>
-    new Promise<void>((ok, fail) => (limiter as (q: Request, s: Response, n: (e?: unknown) => void) => void)(req, res, (e) => (e ? fail(e) : ok())));
+  type Mw = (q: Request, s: Response, n: NextFunction) => void;
+  const pass: Mw = (_q, _s, n) => n();
+  const limited = (windowMs: number, limit: number, message: string): Mw => cfg.rateLimit
+    ? rateLimit({ windowMs, limit, standardHeaders: true, legacyHeaders: false, handler: (_q, _s, next) => next(new HttpError(429, message)) }) as Mw
+    : pass;
+  // Lookups, searches and first drawings of a picture share one budget, which makes copying our copy slow (R3.6, R9.4).
+  const lookupLimiter = limited(60 * 60 * 1000, 300, "Too many lookups. Please try again later.");
+  // Tiles skip the general API limit and get their own, more generous one (R5.6).
+  const tileLimiter = limited(10 * 60 * 1000, 3000, "Too many map tiles. Please try again in a few minutes.");
+  const gate = (req: Request, res: Response): Gate => () => new Promise<void>((ok, fail) => lookupLimiter(req, res, (e) => (e ? fail(e) : ok())));
 
-  // The map service URL is public; the browser uses it to draw the LPS plot layer.
-  const layer = /^(.*)\/(\d+)\/?$/.exec(cfg.apcrdaBase);
-  r.get("/status", (_req, res) => res.json({
-    enabled: cfg.apcrdaLookup,
-    ...(layer && { mapService: layer[1], layerId: Number(layer[2]) }),
-  }));
-  const enabled = () => { if (!cfg.apcrdaLookup) throw new HttpError(503, "APCRDA plot lookup is not enabled"); };
-
-  // Search by the last parts of a code (e.g. 2955-7-C18). Returns the matching full codes to choose from.
-  r.get("/search", async (req, res) => {
-    enabled();
-    const q = normalizeCode(String(req.query.q ?? ""));
-    if (isFullCode(q)) return res.json({ matches: [{ code: q, village: null }] });
-    if (q.split("-").filter(Boolean).length < 2) throw new HttpError(400, "Enter at least the last two parts of the code, like 2955-7-C18");
-    await throttle(req, res)();
-    res.json({ matches: await searchCodes(cfg.apcrdaBase, q) });
+  // R6.3: no APCRDA service URLs here; the browser only ever talks to us.
+  r.get("/status", async (_req, res) => {
+    const { copy, zones } = await copyState(db);
+    const enabled = cfg.apcrdaLookup && !!copy && copy.counts.plots > 0;
+    if (!enabled || !copy) return void res.json({ enabled: false, copiedAt: null, plots: 0, version: null, tiles: null, legend: [] });
+    // Only the zones present in the copy, in the LPS legend's order and with its labels and colours (R5.7, R7.5),
+    // leaving out zones that are drawn as nothing (D12).
+    const match = legendMatcher(copy.legend);
+    const used = new Set([...zones].map((z) => match(z)).filter(Boolean));
+    res.json({
+      enabled,
+      copiedAt: copy.finishedAt,
+      plots: copy.counts.plots,
+      version: pictureVersion(copy), // for picture URLs (&v=), so browsers do not show a picture from an older copy or drawing
+      tiles: {
+        url: `/api/apcrda/tiles/{z}/{x}/{y}.png?v=${pictureVersion(copy)}`, minZoom: TILE_ZOOMS.min, maxZoom: TILE_ZOOMS.max,
+        bounds: extentBounds(copy), // so maps ask only for tiles with plots on them
+      },
+      legend: copy.legend.filter((e) => used.has(e) && !drawsNothing(e)).map((e) => {
+        const p = fillPattern(e.fillStyle);
+        return { label: e.label, fill: p === "none" ? null : cssColor(e.fill), outline: cssColor(e.outline), hatch: p === "none" ? null : p };
+      }),
+    });
   });
 
+  r.get("/tiles/:z/:x/:y.png", tileLimiter, async (req, res) => {
+    const [z, x, y] = [req.params.z, req.params.x, req.params.y].map((v) => (/^\d{1,7}$/.test(String(v)) ? Number(v) : NaN));
+    if (!(z >= TILE_ZOOMS.min && z <= TILE_ZOOMS.max) || !(x >= 0 && x < 2 ** z) || !(y >= 0 && y < 2 ** z)) throw new HttpError(404, "Not found");
+    const copy = await requireCopy(db, cfg);
+    const bbox = tileBbox(z, x, y);
+    const ext = copy.counts.extent;
+    const outside = !ext || bbox[2] < ext[0] || bbox[0] > ext[2] || bbox[3] < ext[1] || bbox[1] > ext[3];
+    const draw = () => renderFrame(db, { bbox, width: 256, height: 256, plotNumbers: false, names: false, transparent: true, legend: copy.legend });
+    let png: Buffer;
+    if (outside) png = blankTile();
+    else if (z > MEMORY_TILE_MAX_ZOOM) png = await draw();
+    else {
+      const kept = memoryTiles.get(db) ?? memoryTiles.set(db, new Map()).get(db)!;
+      const key = `${copy.id}.${RENDER_VERSION}/${z}/${x}/${y}`;
+      png = kept.get(key) ?? await draw();
+      if (!kept.has(key)) {
+        if (kept.size >= MEMORY_TILES_MAX) kept.delete(kept.keys().next().value!); // oldest first
+        kept.set(key, png);
+      }
+    }
+    // Browsers may keep tiles; shared caches may not (R5.4, R9.2). A new copy or a new drawing gets new URLs (?v=).
+    res.set({ "content-type": "image/png", "cache-control": "private, max-age=604800, immutable", "x-content-type-options": "nosniff" });
+    res.send(png);
+  });
+
+  // Search by the last parts of a code (e.g. 2955-7-C18). Returns the matching full codes to choose from.
+  r.get("/search", lookupLimiter, async (req, res) => {
+    await requireCopy(db, cfg);
+    const q = normalizeCode(String(req.query.q ?? ""));
+    if (isFullCode(q)) return void res.json({ matches: [{ code: q, village: null }] });
+    if (q.split("-").filter(Boolean).length < 2) throw new HttpError(400, "Enter at least the last two parts of the code, like 2955-7-C18");
+    res.json({ matches: await searchCodes(db, q) });
+  });
+
+  const sendPng = (res: Response, png: Buffer) => {
+    res.set({ "content-type": "image/png", "cache-control": "private, max-age=86400", "x-content-type-options": "nosniff" });
+    res.send(png);
+  };
+
   // Picture by listing number, for plots whose owner keeps the plot number private. Only the wide view is served for those:
-  // the close-up and medium views print plot numbers on the map. The code is looked up here and never sent to the browser.
+  // the close-up view prints plot numbers. The code is looked up here and never sent to the browser (R4.4).
   r.get("/plot/:id/snapshot", async (req, res) => {
-    enabled();
+    await requireCopy(db, cfg);
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id < 1) throw new HttpError(400, "Invalid id");
     const row = (await db.query("SELECT plot_code, hide_plot_code FROM plots WHERE id = $1 AND status = 'approved'", [id])).rows[0];
     if (!row?.plot_code) throw new HttpError(404, "No picture for this plot");
     const asked = z.enum(ZOOMS).default("far").parse(req.query.zoom);
     const zoom = row.hide_plot_code ? "far" : asked;
-    const png = await loadSnapshot(db, cfg, normalizeCode(row.plot_code), zoom, throttle(req, res));
-    res.set({ "content-type": "image/png", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" });
-    res.send(png);
+    sendPng(res, await loadSnapshot(db, normalizeCode(row.plot_code), zoom, gate(req, res)));
   });
 
   r.get("/:code/snapshot", async (req, res) => {
-    enabled();
+    await requireCopy(db, cfg);
     const code = normalizeCode(String(req.params.code));
     const zoom = z.enum(ZOOMS).default("near").parse(req.query.zoom);
-    const png = await loadSnapshot(db, cfg, code, zoom, throttle(req, res));
-    res.set({ "content-type": "image/png", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" });
-    res.send(png);
+    sendPng(res, await loadSnapshot(db, code, zoom, gate(req, res)));
   });
 
-  r.get("/:code", async (req, res) => {
-    enabled();
-    res.json(await loadPlot(db, cfg, normalizeCode(String(req.params.code)), throttle(req, res)));
+  r.get("/:code", lookupLimiter, async (req, res) => {
+    await requireCopy(db, cfg);
+    res.json(await loadPlot(db, normalizeCode(String(req.params.code))));
   });
 
   return r;

@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { apiUrl } from "../api";
+import { apiUrl, copyDate } from "../api";
 import type { ApcrdaPlot } from "../types";
 
 const across = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`);
 
-/** APCRDA's plan view of the area at three zoom levels, with this plot marked on top. */
-export default function Snapshot({ plot }: { plot: ApcrdaPlot }) {
+/** Plan view of the area at three zoom levels, drawn by our server from its copy of APCRDA's records, with this plot marked on top. */
+export default function Snapshot({ plot, copiedAt }: { plot: ApcrdaPlot; copiedAt?: string }) {
+  const copy = copiedAt ? `, copy of ${copyDate(copiedAt)}` : "";
   const shots = plot.snapshots ?? [];
   const [zoom, setZoom] = useState<string>("medium");
   const [err, setErr] = useState("");
@@ -36,7 +37,7 @@ export default function Snapshot({ plot }: { plot: ApcrdaPlot }) {
       if (wide) { g.beginPath(); g.arc(cx, cy, 16, 0, Math.PI * 2); g.lineWidth = 4; g.strokeStyle = "#d4a937"; g.stroke(); }
       g.fillStyle = "#0b2f3a"; g.fillRect(0, s.height, s.width, 34);
       g.fillStyle = "#fff"; g.font = "600 15px system-ui, sans-serif"; g.textBaseline = "middle";
-      g.fillText(`${plot.plotCode} · ${s.label.toLowerCase()} view, about ${across(s.groundWidthM)} across · APCRDA GIS · indicative · PropSara`, 12, s.height + 17);
+      g.fillText(`${plot.plotCode} · ${s.label.toLowerCase()} view, about ${across(s.groundWidthM)} across · drawn by PropSara from APCRDA records${copy} · indicative`, 12, s.height + 17);
       const blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/png"));
       if (!blob) throw new Error("Could not create the image");
       const a = document.createElement("a");
@@ -56,7 +57,7 @@ export default function Snapshot({ plot }: { plot: ApcrdaPlot }) {
       </div>
       {failed ? <div className="panel muted">The map picture is not available right now.</div> : (
         <div className="snap">
-          <img key={s.zoom} src={src} alt={`APCRDA plan view around plot ${plot.plotCode}, ${s.label.toLowerCase()} zoom`} width={s.width} height={s.height} onError={() => setFailed(true)} />
+          <img key={s.zoom} src={src} alt={`Plan view around plot ${plot.plotCode} drawn from APCRDA records, ${s.label.toLowerCase()} zoom`} width={s.width} height={s.height} onError={() => setFailed(true)} />
           <svg viewBox={`0 0 ${s.width} ${s.height}`} aria-hidden="true">
             <polygon points={points} />
             {wide && <circle cx={cx} cy={cy} r="16" />}
@@ -64,7 +65,7 @@ export default function Snapshot({ plot }: { plot: ApcrdaPlot }) {
         </div>)}
       <div className="hint" style={{ alignItems: "center" }}>
         <button type="button" className="btn alt sm" onClick={download} disabled={failed}>Download picture</button>
-        <span className="muted">About {across(s.groundWidthM)} across. Plan view from APCRDA GIS; the marked plot is yours to check on site.</span>
+        <span className="muted">About {across(s.groundWidthM)} across. Drawn by PropSara from APCRDA's LPS records{copy}; the marked plot is yours to check on site.</span>
       </div>
       {err && <div className="alert" role="alert" style={{ marginTop: 8 }}>{err}</div>}
     </div>

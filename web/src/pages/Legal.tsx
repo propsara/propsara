@@ -39,7 +39,7 @@ export function Privacy() {
         <li><b>Buyers</b> see a listing and the seller's name. A seller's phone number is shown only to signed-in users.</li>
         <li><b>Sellers</b> see the name, phone number and message of people who enquire about their plots.</li>
         <li><b>Our team</b> sees accounts, listings and enquiries to review listings and help users.</li>
-        <li><b>Service providers</b> that run the site for us: web hosting and our database, an email-sending service, and map and font providers (OpenStreetMap map tiles and Google Fonts load from their servers, which see your device's address). Plot lookups use APCRDA's public map service; they receive the plot code, not your details.</li>
+        <li><b>Service providers</b> that run the site for us: web hosting and our database, an email-sending service, and map and font providers (OpenStreetMap map tiles and Google Fonts load from their servers, which see your device's address). Plot details, plan views and the LPS plot overlay come from our own copy of APCRDA's public records, so APCRDA receives nothing from your visit.</li>
         <li>We do not sell your personal information.</li>
       </ul>
 
@@ -74,7 +74,7 @@ export function Terms() {
       <p>A place to find and list plots. Listings are placed by sellers and dealers. Unless a listing says otherwise, we are not a party to any sale, and we do not guarantee any listing, price, approval or document. Information is indicative only and is not legal, financial or investment advice. <b>Check the papers with the authorities and a local advocate before you pay anything.</b></p>
 
       <h2>Not a government service</h2>
-      <p>{SITE.name} is an independent service. It is not run by, endorsed by or affiliated with APCRDA, the Government of Andhra Pradesh or any other government body. Plot facts from APCRDA's public map service are shown for convenience and may be out of date or incomplete. Confirm them with APCRDA.</p>
+      <p>{SITE.name} is an independent service. It is not run by, endorsed by or affiliated with APCRDA, the Government of Andhra Pradesh or any other government body. Plot facts from our periodic copy of APCRDA's public LPS records are shown for convenience and may be out of date or incomplete. Confirm them with APCRDA.</p>
 
       <h2>Your account</h2>
       <ul>
@@ -96,7 +96,7 @@ export function Terms() {
       </ul>
 
       <h2>Limits</h2>
-      <p>The service is provided as it is. To the extent the law allows, we are not liable for losses from dealings between users, or from errors in listings or third-party data (such as APCRDA's map service). Nothing here limits rights you have under law that cannot be excluded.</p>
+      <p>The service is provided as it is. To the extent the law allows, we are not liable for losses from dealings between users, or from errors in listings or third-party data (such as APCRDA's records). Nothing here limits rights you have under law that cannot be excluded.</p>
 
       <h2>Law and contact</h2>
       <p>These terms are governed by the laws of India. Write to us at <a href={`mailto:${SITE.email}`}>{SITE.email}</a> with questions. See our <Link to="/privacy">privacy policy</Link> for how we handle your information.</p>

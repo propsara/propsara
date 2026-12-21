@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, apiUrl, photoUrl, useApcrdaEnabled, useGet } from "../api";
+import { api, photoUrl, useApcrdaEnabled, useApcrdaPicture, useGet } from "../api";
 import { Loading } from "../components/bits";
 import PlotArt from "../components/PlotArt";
 import { FairChip, DropTag } from "../components/Pricing";
@@ -18,6 +18,7 @@ export default function Compare() {
   const { ids: picked, remove, clear } = useCompare();
   const idsParam = sp.get("ids") ?? picked.join(",");
   const apcrdaOn = useApcrdaEnabled();
+  const pic = useApcrdaPicture();
   const { data, error } = useGet<Plot[]>(idsParam ? `/plots/compare?ids=${encodeURIComponent(idsParam)}` : null);
   const [diffOnly, setDiffOnly] = useState(false);
   const [official, setOfficial] = useState<Record<string, ApcrdaResult["plot"] | null>>({});
@@ -91,7 +92,7 @@ export default function Compare() {
             <thead><tr><th />{data.map((p) => (
               <th key={p.id}>
                 <div className="cmp-thumb">{p.coverPhotoId ? <img src={photoUrl(p.coverPhotoId)} alt="" />
-                  : apcrdaOn && /^[0-9A-Za-z-]{6,30}$/.test(p.plotCode) ? <img src={apiUrl(`/api/apcrda/${encodeURIComponent(p.plotCode)}/snapshot?zoom=medium`)} alt="" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <PlotArt id={p.id} />}</div>
+                  : pic && /^[0-9A-Za-z-]{6,30}$/.test(p.plotCode) ? <img src={pic(`/api/apcrda/${encodeURIComponent(p.plotCode)}/snapshot?zoom=medium`)} alt="" onError={(e) => { e.currentTarget.style.display = "none"; }} /> : <PlotArt id={p.id} />}</div>
                 <Link to={`/plots/${p.id}`}>{p.title}</Link>
                 <div><button className="link" onClick={() => removeOne(p.id)}>Remove</button></div>
               </th>))}</tr></thead>

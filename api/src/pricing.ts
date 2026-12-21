@@ -1,4 +1,4 @@
-import type { Db } from "./db.js";
+import type { Db, Tx } from "./db.js";
 
 /** A plot is compared with the median price per sq.yd of listings like it, once there are enough of them. */
 export const MIN_COMPS = 5;
@@ -71,6 +71,6 @@ export async function priceHistory(db: Db, plotId: number) {
   return rows.map((r) => ({ pricePerSqYd: r.price_per_sq_yd, sizeSqYd: r.size_sq_yd, totalPrice: r.price_per_sq_yd * r.size_sq_yd, at: r.recorded_at }));
 }
 
-export async function recordPrice(db: Db, plotId: number, pricePerSqYd: number, sizeSqYd: number) {
+export async function recordPrice(db: Tx, plotId: number, pricePerSqYd: number, sizeSqYd: number) {
   await db.query("INSERT INTO plot_price_history (plot_id, price_per_sq_yd, size_sq_yd) VALUES ($1,$2,$3)", [plotId, pricePerSqYd, sizeSqYd]);
 }

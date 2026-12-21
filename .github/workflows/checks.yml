@@ -1,0 +1,29 @@
+# Runs on every pull request and on main. Branch protection on main requires the "checks" job to pass.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            api/package-lock.json
+            web/package-lock.json
+      - run: npm ci --prefix api
+      - run: npm ci --prefix web
+      - name: API tests
+        run: npm test
+      - name: Typecheck (api and web)
+        run: npm run typecheck

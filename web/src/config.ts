@@ -9,9 +9,11 @@ export const SITE = {
 };
 export const waLink = (text: string) => `https://wa.me/${SITE.whatsapp}?text=${encodeURIComponent(text)}`;
 
-/** Opens APCRDA's own interactive LPS map centred on a point (their viewer decides how to use the parameters). */
+/** APCRDA's own LPS app ("GIS @ Amaravati"), the source of the plot records PropSara copies. */
+export const APCRDA_LPS_APP = "https://gis.apcrda.org/APCRDA/apps/lps/";
+/** Opens APCRDA's LPS app centred on a point. widget_6 is its map; Experience Builder takes the centre and scale after the #. */
 export const apcrdaViewerLink = (lat: number, lng: number) =>
-  `https://gis.apcrda.org/lps/index.html?center=${lng.toFixed(6)},${lat.toFixed(6)}&level=19`;
+  `${APCRDA_LPS_APP}#widget_6=center:${lng.toFixed(6)}%2C${lat.toFixed(6)}%2C4326,scale:2000`;
 
 /**
  * Official government sites a buyer can check a plot against. The site only links to them: it never

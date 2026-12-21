@@ -2,7 +2,8 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { openDb, migrate, type Db } from "./db.js";
+import { openDb, type Db } from "./db.js";
+import { migrate } from "./migrations.js";
 import { seed } from "./seed.js";
 import { createApp } from "./app.js";
 import type { Config } from "./config.js";
@@ -15,7 +16,7 @@ const mailer: Mailer = { name: "test", async send(m) { outbox.push(m); } };
 let autoVerify = true;
 
 const cfg: Config = {
-  port: 0, pgliteDir: "", jwtSecret: "test-secret", corsOrigin: "http://localhost", rateLimit: false, seedSamples: true, apcrdaLookup: false, apcrdaBase: "http://localhost:1", production: false, requirePhoneVerified: false, appUrl: "http://site.test",
+  port: 0, pgliteDir: "", jwtSecret: "test-secret", corsOrigin: "http://localhost", rateLimit: false, seedSamples: true, apcrdaLookup: false, production: false, requirePhoneVerified: false, appUrl: "http://site.test",
   whatsappNumber: "919000000000", whatsappVerifyToken: "verify-me", whatsappAppSecret: "app-secret",
   adminEmail: "admin@test.local", adminPassword: "admin-pass-123", leadsEmail: "sales@test.local",
 };
@@ -394,14 +395,27 @@ test("phone numbers: required at sign-up, cleaned up, editable, and verified by 
   assert.equal((await call("POST", "/plots", plot, jwt)).status, 201);
 });
 
-test("accounts that existed before verification was introduced stay verified", async () => {
-  // Rebuild the old users table, add a user, then run the migration as a deployment would.
+test("db.transaction commits on success and rolls everything back when the callback throws", async () => {
+  const t = await openDb(undefined, undefined);
+  await t.exec("CREATE TABLE tx_check (n INT)");
+  assert.equal(await t.transaction(async (tx) => { await tx.query("INSERT INTO tx_check VALUES (1)"); await tx.exec("INSERT INTO tx_check VALUES (2)"); return "done"; }), "done");
+  await assert.rejects(t.transaction(async (tx) => {
+    await tx.exec("DELETE FROM tx_check");
+    await tx.query("INSERT INTO tx_check VALUES (3)");
+    throw new Error("stop");
+  }), /stop/);
+  assert.deepEqual((await t.query("SELECT n FROM tx_check ORDER BY n")).rows.map((r) => r.n), [1, 2], "the delete and insert were rolled back");
+  await t.close();
+});
+
+test("R4.2 the baseline runs on a database the old script built: old accounts stay verified, and a second run applies nothing", async () => {
+  // Rebuild the old users table, add a user, then run the migrations as a deployment would.
   const old = await openDb(undefined, undefined);
   await old.exec(`CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user', created_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
   await old.query("INSERT INTO users (email, name, password_hash) VALUES ('old@test.local', 'Old', 'x')");
-  await migrate(old);
-  await migrate(old); // running again must not change anything
+  assert.deepEqual((await migrate(old)).applied, ["20261217-0000-baseline.sql", "20261217-0001-lps-copy.sql"]);
+  assert.deepEqual((await migrate(old)).applied, [], "a second run applies nothing");
   assert.equal((await old.query("SELECT email_verified FROM users")).rows[0].email_verified, true);
   await old.query("INSERT INTO users (email, name, password_hash) VALUES ('new@test.local', 'New', 'x')");
   assert.equal((await old.query("SELECT email_verified FROM users WHERE email = 'new@test.local'")).rows[0].email_verified, false);

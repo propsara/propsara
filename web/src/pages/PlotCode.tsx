@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, errorText, useGet } from "../api";
+import { api, copyDate, errorText, useApcrdaStatus } from "../api";
 import { useAuth } from "../auth";
 import ApcrdaFacts from "../components/ApcrdaFacts";
 import MapView from "../components/MapView";
 import Snapshot from "../components/Snapshot";
 import PlotCard from "../components/PlotCard";
-import { apcrdaViewerLink } from "../config";
+import { APCRDA_LPS_APP, apcrdaViewerLink } from "../config";
 import { convert, fmtNum } from "../units";
 import { inr, type ApcrdaResult, type Plot } from "../types";
 
@@ -20,8 +20,8 @@ const STATUS_ERR = new Set([503]);
 
 export default function PlotCode() {
   const { user } = useAuth();
-  const status = useGet<{ enabled: boolean }>("/apcrda/status");
-  const apcrdaOn = status.data?.enabled ?? false;
+  const status = useApcrdaStatus();
+  const apcrdaOn = status?.enabled ?? false;
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [official, setOfficial] = useState<ApcrdaResult | null>(null);
@@ -61,9 +61,9 @@ export default function PlotCode() {
   const auto = useRef(false);
   useEffect(() => {
     const c = sp.get("code");
-    if (c && !auto.current && status.data) { auto.current = true; setCode(c); void run(c); }
+    if (c && !auto.current && status) { auto.current = true; setCode(c); void run(c); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sp, status.data]);
+  }, [sp, status]);
 
   function lookup(e: FormEvent) { e.preventDefault(); void run(code); }
   const jump = (c: string) => { setCode(c); void run(c); window.scrollTo({ top: 0, behavior: "smooth" }); };
@@ -73,7 +73,7 @@ export default function PlotCode() {
     <section><div className="wrap">
       <div className="narrow">
         <h1>Plot code lookup</h1>
-        <p className="muted">Enter an LPS plot code (for example <code>13-535-2974-11-C18</code>, or just the last parts like <code>2974-11-C18</code>) to see its official details{apcrdaOn ? " from APCRDA's GIS records" : ""}, price context and nearby plots.</p>
+        <p className="muted">Enter an LPS plot code (for example <code>13-535-2974-11-C18</code>, or just the last parts like <code>2974-11-C18</code>) to see its official details{apcrdaOn ? " from our copy of APCRDA's LPS records" : ""}, price context and nearby plots.</p>
         <form className="stack" onSubmit={lookup}>
           <div><label htmlFor="pc">Plot code</label><input id="pc" value={code} onChange={(e) => setCode(e.target.value)} required maxLength={40} placeholder="13-535-2974-11-C18 or 2974-11-C18" autoCapitalize="characters" /></div>
           <button className="btn" disabled={busy}>{busy ? "Searching…" : "Search"}</button>
@@ -114,10 +114,10 @@ export default function PlotCode() {
                 {p.center && <a className="btn alt sm" href={apcrdaViewerLink(p.center.lat, p.center.lng)} target="_blank" rel="noopener noreferrer">Open in APCRDA interactive map</a>}
                 {p.mapsLink && <a className="btn alt sm" href={p.mapsLink} target="_blank" rel="noopener noreferrer">Open in Google Maps</a>}
               </div>
-              <p className="muted" style={{ marginTop: 12 }}>Source: APCRDA GIS map. Indicative only and may not be current. Always confirm the plot, its allottee and its status with APCRDA and a local advocate before you pay.</p>
+              <p className="muted" style={{ marginTop: 12 }}>Source: PropSara's copy of APCRDA's LPS records (<a href={APCRDA_LPS_APP} target="_blank" rel="noopener noreferrer">GIS @ Amaravati</a>), made {copyDate(official?.fetchedAt)}. Indicative only and may not be current. Always confirm the plot, its allottee and its status with APCRDA and a local advocate before you pay.</p>
             </div>
             <div style={{ display: "grid", gap: 16 }}>
-              <Snapshot plot={p} />
+              <Snapshot plot={p} copiedAt={official?.fetchedAt} />
               {p.boundary.length > 2 ? <MapView plots={[]} polygon={p.boundary} height={360} fit={false} />
                 : <div className="panel muted">No boundary available for this plot.</div>}
             </div>

@@ -7,7 +7,7 @@ import { HttpError, parseId, requireAdmin, requireAuth } from "./http.js";
 import { COLS, DOC_KEYS, cleanDocs, posters, toPlot } from "./plots.js";
 import { queueAlerts, queuePriceDropAlerts } from "./alerts.js";
 import { notifyUser } from "./push.js";
-import { refreshApcrda, warmApcrda } from "./apcrda.js";
+import { apcrdaEnabled, apcrdaStats, refreshApcrda, warmApcrda } from "./apcrda.js";
 import { leadMail, type Mailer } from "./mail.js";
 
 const phone = z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/, "Enter a valid phone number").refine((s) => s.replace(/\D/g, "").length >= 10, "Enter a valid phone number");
@@ -111,8 +111,7 @@ export function adminRouter(db: Db, cfg: Config) {
       enquiries: await c("SELECT count(*)::int AS n FROM enquiries"),
       requirements: await c("SELECT count(*)::int AS n FROM buyer_requirements"),
       alerts: await c("SELECT count(*)::int AS n FROM search_alerts WHERE sent_at IS NULL"),
-      apcrdaPictures: await c("SELECT count(*)::int AS n FROM apcrda_snapshots WHERE octet_length(png) > 0"),
-      apcrdaMegabytes: Math.round(((await db.query<{ b: number }>("SELECT coalesce(sum(octet_length(png)), 0)::float8 AS b FROM apcrda_snapshots")).rows[0].b / 1e6) * 10) / 10,
+      ...(await apcrdaStats(db)),
     });
   });
 
@@ -172,12 +171,12 @@ export function adminRouter(db: Db, cfg: Config) {
     res.status(204).end();
   });
 
-  // Forget what is stored for this plot's APCRDA record and fetch it again (use when APCRDA has changed its data).
+  // Redraw this plot's pictures from the current copy of APCRDA's layers.
   r.post("/plots/:id/apcrda-refresh", async (req, res) => {
     const id = parseId(req.params.id);
     const p = (await db.query("SELECT plot_code FROM plots WHERE id = $1", [id])).rows[0];
     if (!p) throw new HttpError(404, "Plot not found");
-    if (!cfg.apcrdaLookup) throw new HttpError(503, "APCRDA plot lookup is not enabled");
+    if (!(await apcrdaEnabled(db, cfg))) throw new HttpError(503, "APCRDA plot lookup is not enabled");
     if (!p.plot_code) throw new HttpError(400, "This listing has no plot code");
     await refreshApcrda(db, cfg, p.plot_code);
     res.status(204).end();
