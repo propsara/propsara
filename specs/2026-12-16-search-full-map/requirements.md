@@ -1,0 +1,108 @@
+# Search: full-width map and filter bar: requirements
+
+**Status:** Draft, for review (revised 16 Dec 2026 after the first review)
+**Date:** 16 Dec 2026
+**Design:** [design.md](design.md) · **Tasks:** [tasks.md](tasks.md) · **Mockups:** [mockups/](mockups/)
+
+## Context
+
+The search page (`/search`) shows a map on the left (48%) and a list of plot cards on the right (52%) on larger screens. On phones it shows a List/Map toggle instead. The list always follows the map: panning or zooming changes the results.
+
+Now that the map can show APCRDA's LPS plan ([2026-12-15-apcrda-local-copy](../2026-12-15-apcrda-local-copy/requirements.md)), the map is often the most useful thing on the page. Buyers choose a plot by where it sits on the capital's plan (zone, roads, sector) as much as by price, and the left half of the screen is too small to read the plan. There is no way to make the map wider.
+
+Other problems on the same page:
+
+- **Pin popups:** clicking a pin opens a small Leaflet popup with a title link and one line of text. It is easy to miss and shows no picture or price per sq.yd.
+- **Filter bar looks like a form:** each filter has a small all-caps label ("TYPE") above a plain box, and the Filters button is taller than the boxes beside it.
+- **Filter bar on phones:** it takes three rows plus the List/Map buttons, about a quarter of the screen.
+
+Mockups:
+
+| | |
+| --- | --- |
+| [Today](mockups/0-today.jpg) | [Map and list](mockups/a-map-and-list.jpg) |
+| [Full map](mockups/b-full-map.jpg) | [Filter bar, 1280 px](mockups/e-filter-bar.jpg) |
+| [Phone, list](mockups/d-phone-list.jpg) | [Phone, map](mockups/c-phone-map.jpg) |
+
+They were made by adding styles to the live page, so the map, plots and pictures are real.
+
+## Goals
+
+- On larger screens, the map can take the page's full width, and the list comes back with one click.
+- A selected plot can be read and opened without the list.
+- Switching views keeps the user's place: the same map area, filters and overlay.
+- The filter bar is one tidy row of controls of the same height, on phones too.
+
+## Non-goals
+
+- Price labels on pins in place of the house pin (open question 1).
+- Changing which filters exist or what the Filters panel contains.
+- Redesigning the plot cards.
+- A list-only view on larger screens.
+- Remembering the view between visits other than through the URL.
+
+## Requirements
+
+### R1 Two views on larger screens
+
+Larger screens are wider than 900 px, the breakpoint the page already uses.
+
+- **R1.1** The search page shall have two views: **map and list** (today's layout, the default) and **full map**, where the map takes the full width under the filter bar and the list is hidden.
+- **R1.2** A labelled button in the map's top-right corner, above the LPS overlay box, shall switch between them. It reads "Expand map" in map and list, and "Show list (n)" in full map, where n is the number of plots in the current view. It has an icon and its words are always visible.
+- **R1.3** Switching views shall keep the map's centre and zoom, the filters, the selected plot and the LPS overlay as they were. Only the map's width changes.
+- **R1.4** The view shall be part of the URL (`view=map` for full map), so a full-map link can be shared and the browser's Back button returns to the previous view.
+- **R1.5** The list shall slide out and back in, taking about 220 ms. With reduced motion turned on, it shall change at once.
+- **R1.6** The button shall be reachable and usable with the keyboard. It shall have a visible focus ring, an accessible name ("Expand map", or "Show list, 23 plots") and `aria-expanded` showing whether the list is open.
+
+### R2 The selected plot
+
+- **R2.1** Clicking a single pin, or pressing Enter on it, shall select its plot. The selected pin shall turn navy and grow slightly. Pins shall no longer open Leaflet popups. Clicking a cluster still zooms into it.
+- **R2.2** The selected plot's pin shall always be drawn on its own, even where its neighbours are grouped into a cluster, so the selection never disappears.
+- **R2.3** In map and list, selecting a plot shall scroll its card into view and outline it in navy.
+- **R2.4** In full map, and in the map view on phones, the selected plot shall appear in a **plot panel** over the bottom-left of the map. On phones it spans the width, above the List button. The panel shows:
+  - the plot's plan picture, with the ring on the plot (or its photo, or the generated art, as the cards choose today);
+  - the title;
+  - the price and the price per sq.yd;
+  - the size and facing;
+  - the fair-price chip (larger screens only);
+  - a "View plot" button and a Call button.
+- **R2.5** The × button, the Escape key, or a click on the map away from any pin shall close the panel and clear the selection. If a filter change removes the selected plot from the results, the selection is cleared too.
+- **R2.6** "View plot" opens the plot page. Call behaves as the Call button on the cards does today: the number is fetched on the tap, and a signed-in buyer's lead reaches the seller.
+
+### R3 Phones
+
+- **R3.1** The List and Map buttons shall leave the filter bar. A floating button at the bottom centre of the screen shall switch views: "Map" over the list, "List" over the map.
+- **R3.2** The map view on phones shall use the plot panel (R2.4), not popups.
+- **R3.3** The map view shall fill the screen from the filter bar to the bottom edge.
+
+### R4 Filter bar
+
+- **R4.1** Every control in the bar shall be the same height (40 px): the Type, Location and Facing filters, the Filters button and Clear filters.
+- **R4.2** Each filter shall show its name inside the control, before the chosen value ("Type Any", "Location Thullur"), instead of an all-caps label above it. It is still a native select, so it works with the keyboard, screen readers and phone pickers as today.
+- **R4.3** A filter with a value chosen shall be tinted navy, so the active filters stand out.
+- **R4.4** The order shall be: the filters, Filters, Clear filters (only when something is chosen), then the plot count at the right end.
+- **R4.5** On phones, the controls shall sit in one row that scrolls sideways, with Filters first. The count goes on its own line under the row. The Filters panel opens from the bottom of the screen, because a menu inside a scrolling row would be cut off.
+
+### R5 Kept as is
+
+- **R5.1** The list shall still follow the map in both views: panning or zooming updates the results and the count.
+- **R5.2** The page shall still have no footer, and on larger screens the map shall still fill the height under the filter bar.
+- **R5.3** All new text shall be translated in the Telugu view, like the rest of the page.
+- **R5.4** The new parts shall work in the dark colour scheme.
+
+## Decisions
+
+| # | Decision | Why |
+| --- | --- | --- |
+| D1 | The switch is a labelled button in the map's top-right corner, in the same place in both views | First draft: a chevron handle on the seam between map and list, with a tooltip. Review (16 Dec): it needs improving. A labelled button says what it does, sits where map controls are expected, and does not move between views. |
+| D2 | The plot panel shows only the plot that was clicked. There is no previous/next and no carousel of cards. | First draft had previous/next to step through the plots in view. Review asked what it was for. It repeated the list, which is one click away, and added complexity. A carousel of cards along the bottom would hide the part of the map being read. |
+| D3 | In map and list, a selected plot is shown by its card, not by a panel | The list already has room for the full card. Two copies of the same plot would compete. |
+| D4 | The view lives in the URL only | Shareable and works with Back, with no stored state to surprise anyone on their next visit. |
+| D5 | Filters keep native selects, restyled | The names-inside look needs no custom dropdown, and native selects keep keyboard, screen reader and phone picker behaviour for free. |
+
+## Open questions
+
+1. **Price labels on pins?** Many map searches show "₹14.2 Cr" tags instead of icons, so prices can be compared without clicking. Proposal: not now. The gold house pin is part of PropSara's look, and at the zooms people use most, plots are grouped into clusters anyway.
+2. **Turn the LPS overlay on in full map?** *Answered 17 Dec 2026:* the user chose to have it on by default on every map (spec 2026-12-15-apcrda-local-copy, R5.1). Visitors can still untick it. Remembering an unticked box between visits is not planned.
+3. **Default view on larger screens.** Proposal: map and list stays the default; full map only through the button or a `view=map` link.
+4. **Outline the selected plot on the map?** Today's design marks the selection with the navy pin, the outlined card and the panel. It could also draw the plot's own boundary in gold from zoom 16. But for a listing whose plot code is hidden (all 418 imported plots), the outline makes it easy to find the plot in APCRDA's app and read its number. The pin already sits on the plot's centre, so this makes it easier, not newly possible. Proposal: outline only plots whose code is shown; hidden ones keep the navy pin.

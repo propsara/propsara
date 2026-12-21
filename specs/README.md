@@ -25,4 +25,5 @@ One folder per change, named by the date the spec was started: `specs/YYYY-MM-DD
 | Started | Spec | Status |
 | --- | --- | --- |
 | 15 Dec 2026 | [APCRDA local copy](2026-12-15-apcrda-local-copy/requirements.md) | In progress |
+| 16 Dec 2026 | [Search: full-width map and filter bar](2026-12-16-search-full-map/requirements.md) | Draft |
 | 17 Dec 2026 | [Schema migrations](2026-12-17-schema-migrations/requirements.md) | In progress |
