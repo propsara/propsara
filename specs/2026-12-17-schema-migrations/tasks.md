@@ -48,8 +48,9 @@
 
 ## Phase 4: Guidance and the APCRDA spec
 
-- [ ] **T7 `CLAUDE.md` and README.** `CLAUDE.md` as drafted in design section 7. README: local development (migrations apply on start), deploy steps (production deploys from main only), and the APCRDA first sync after the deploy.
+- [x] **T7 `CLAUDE.md` and README.** `CLAUDE.md` as drafted in design section 7. README: local development (migrations apply on start), deploy steps (production deploys from main only), and the APCRDA first sync after the deploy.
   *Covers R6.1, R6.2.*
+  *Done 21 Dec 2026:* `CLAUDE.md` has the database rules in its "Database" section, alongside the product-manager workflow added the same day. The README covers migrations on local start, deploying from `main` (the build migrates), and the first APCRDA sync after the deploy.
 - [ ] **T8 Update the APCRDA spec.** Mark R1.13 replaced by this spec (R7.1). Update its design section 3 note on `LPS_SCHEMA` and its deploy steps, so the first sync runs after the deploy.
   *Covers R7.1.*
 

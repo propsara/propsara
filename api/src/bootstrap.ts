@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { loadConfig, type Config } from "./config.js";
 import { openDb } from "./db.js";
-import { migrate } from "./migrations.js";
+import { migrate, missingNote } from "./migrations.js";
 import { seed } from "./seed.js";
 import { createApp } from "./app.js";
 
@@ -19,8 +19,9 @@ export function boot(): Promise<Booted> {
     const cfg = loadConfig();
     const db = await openDb(cfg.databaseUrl, cfg.databaseUrl ? undefined : cfg.pgliteDir);
     if (!cfg.databaseUrl) {
-      const { applied } = await migrate(db, { embedded: true });
+      const { applied, missing } = await migrate(db, { embedded: true });
       if (applied.length) console.log(`Applied migrations to the local database: ${applied.join(", ")}`);
+      if (missing.length) console.log(missingNote(missing));
     }
     await seed(db, cfg);
     return { app: createApp(db, cfg), cfg };

@@ -1,6 +1,6 @@
 # Schema migrations: requirements
 
-**Status:** Approved 17 Dec 2026, in progress (open question 3 deferred to the end)
+**Status:** Approved 17 Dec 2026, in progress
 **Date:** 17 Dec 2026
 **Design:** [design.md](design.md) · **Tasks:** [tasks.md](tasks.md)
 
@@ -113,7 +113,7 @@ Problems:
 
 1. **`DATABASE_URL_UNPOOLED`.** Add Neon's direct address to Vercel for migrations? *Answered 17 Dec 2026: no.* Neon recommends the direct address for migrations because migration tools usually rely on session features its pooler does not keep (session-level advisory locks, `SET`). This runner does not: its lock is transaction-level (D5). Neon's pooler settings set no time limit on a running transaction; `query_wait_timeout` (120 s) only limits how long a query waits for a free connection (Neon docs, checked 17 Dec). The one remaining risk is a migration with a plain `SET`, which through the pooler would stay on a connection that the app then reuses; the runner refuses it and asks for `SET LOCAL` (R1.4). So the runner uses `DATABASE_URL`, like the app; the user agreed.
 2. **Ship with the APCRDA work?** *Answered 17 Dec 2026: yes.* Same branch and same release as the APCRDA work, before its deploy (APCRDA T22, T23). The first deploy creates the LPS tables and the first sync runs after it (design section 8).
-3. **Spec-first rule in `CLAUDE.md`?** Should `CLAUDE.md` also say that changes start with a spec in `specs/` (as `specs/README.md` describes), so business users' changes follow the same workflow? Proposal: yes, a short pointer. *Deferred by the user, 17 Dec 2026: to be discussed at the end of the review. Until then `CLAUDE.md` (made with `/init`) keeps a short Specs section.*
+3. **Spec-first rule in `CLAUDE.md`?** Should `CLAUDE.md` also say that changes start with a spec in `specs/` (as `specs/README.md` describes), so business users' changes follow the same workflow? Proposal: yes, a short pointer. *Answered 21 Dec 2026:* yes, for developers. `CLAUDE.md` now has a "Working with a developer" section with the spec rule. For product managers, Claude writes the spec itself and puts it in the pull request (the product-manager workflow in `CLAUDE.md`).
 4. **A readable view of the current schema.** *Answered 17 Dec 2026:* a TypeScript object generated from the migrations (R8, D8). Also considered:
    - **Drizzle Kit writing the migrations from a schema object.** It supports PGlite, and its version 1 can run without prompts when given rename hints. Not chosen: it adds a tool, its first migration would not be safe on the existing production database (D6), and its SQL would still need checking against R5.
    - **An object kept by hand next to the migrations.** It would drift from the database unless a test compared them.

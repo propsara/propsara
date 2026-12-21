@@ -23,7 +23,7 @@ const SHORT_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const LOCK_KEY = 7262172001;
 /** How long a run waits for a table a live request is using (R2.7, D9). */
 const LOCK_TIMEOUT = "10s";
-// Deleting the local database also deletes its listings and APCRDA copy, so the hint says so.
+// Starting again loses the local listings and APCRDA copy, so the hint says so.
 const LOCAL_RESET = "If you do not need the data in your local database, delete api/.data/pglite to start it again.";
 
 export class MigrationError extends Error { override name = "MigrationError"; }
@@ -35,11 +35,20 @@ export interface MigrateOptions {
   dir?: string;
   /** List what is pending without applying anything or creating the record table (R2.6). */
   dryRun?: boolean;
-  /** The local embedded database: error messages say how to start it again. */
+  /**
+   * The local embedded database: a recorded file that is missing is reported in `missing` instead of stopping the run,
+   * since it belongs to another branch; error messages say how to start again.
+   */
   embedded?: boolean;
 }
 
-export interface MigrateResult { applied: string[]; pending: string[]; alreadyApplied: number }
+export interface MigrateResult {
+  applied: string[];
+  pending: string[];
+  alreadyApplied: number;
+  /** Embedded database only: applied here, but not in this branch's folder. */
+  missing: string[];
+}
 
 // Statements Postgres cannot run inside a transaction, and session settings that would stay on a pooled connection
 // the app reuses afterwards (R1.4). Checked at the start of a statement, with comments removed.
@@ -72,17 +81,23 @@ export function readMigrations(dir = MIGRATIONS_DIR): MigrationFile[] {
   return files;
 }
 
-/** Stops if a recorded file has changed or is missing (R2.4). */
-function checkApplied(applied: { name: string; checksum: string }[], files: MigrationFile[], embedded?: boolean) {
+/**
+ * Stops if a recorded file has changed or is missing (R2.4). On the local embedded database a missing file is returned
+ * instead: it is another branch's migration, and since migrations only add, this branch's code still works.
+ */
+function checkApplied(applied: { name: string; checksum: string }[], files: MigrationFile[], embedded?: boolean): string[] {
   const byName = new Map(files.map((f) => [f.name, f]));
   const hint = embedded ? ` ${LOCAL_RESET}` : "";
+  const missing: string[] = [];
   for (const a of applied) {
     const f = byName.get(a.name);
-    if (!f) throw new MigrationError(`${a.name} was applied to this database but is no longer in api/migrations. Put it back.${hint}`);
+    if (!f && embedded) { missing.push(a.name); continue; }
+    if (!f) throw new MigrationError(`${a.name} was applied to this database but is no longer in api/migrations. Put it back.`);
     if (f.checksum !== a.checksum) {
       throw new MigrationError(`${a.name} has changed since it was applied. Put it back as it was and add a new migration instead.${hint}`);
     }
   }
+  return missing;
 }
 
 const RECORD_TABLE = `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -104,9 +119,9 @@ export async function migrate(db: Db, opts: MigrateOptions = {}): Promise<Migrat
   const files = readMigrations(opts.dir);
   if (opts.dryRun) {
     const applied = await recorded(db);
-    checkApplied(applied, files, opts.embedded);
+    const missing = checkApplied(applied, files, opts.embedded);
     const done = new Set(applied.map((a) => a.name));
-    return { applied: [], pending: files.filter((f) => !done.has(f.name)).map((f) => f.name), alreadyApplied: applied.length };
+    return { applied: [], pending: files.filter((f) => !done.has(f.name)).map((f) => f.name), alreadyApplied: applied.length, missing };
   }
   return db.transaction(async (tx) => {
     await tx.query(`SELECT pg_advisory_xact_lock(${LOCK_KEY})`);
@@ -114,7 +129,7 @@ export async function migrate(db: Db, opts: MigrateOptions = {}): Promise<Migrat
     await tx.exec(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
     await tx.exec(RECORD_TABLE);
     const applied = (await tx.query<{ name: string; checksum: string }>("SELECT name, checksum FROM schema_migrations ORDER BY name")).rows;
-    checkApplied(applied, files, opts.embedded);
+    const missing = checkApplied(applied, files, opts.embedded);
     const done = new Set(applied.map((a) => a.name));
     const pending = files.filter((f) => !done.has(f.name));
     for (const f of pending) {
@@ -128,7 +143,7 @@ export async function migrate(db: Db, opts: MigrateOptions = {}): Promise<Migrat
       }
       await tx.query("INSERT INTO schema_migrations (name, checksum) VALUES ($1, $2)", [f.name, f.checksum]);
     }
-    return { applied: pending.map((f) => f.name), pending: [], alreadyApplied: applied.length };
+    return { applied: pending.map((f) => f.name), pending: [], alreadyApplied: applied.length, missing };
   });
 }
 
@@ -214,6 +229,12 @@ export async function deploy({ env, log, open, dir }: DeployOptions): Promise<vo
   } finally { await db.close(); }
 }
 
+/** The warning for migrations the local database has from another branch. */
+export function missingNote(missing: string[]): string {
+  return `Note: your local database has migrations from another branch: ${missing.join(", ")}. `
+    + "That is fine: they only add to the database. They will be in this branch too once it includes that work.";
+}
+
 // ---------- command line ----------
 
 async function main(args: string[]) {
@@ -241,6 +262,7 @@ async function main(args: string[]) {
       const upToDate = `Up to date (${r.alreadyApplied} migration${r.alreadyApplied === 1 ? "" : "s"} applied).`;
       if (dryRun) console.log(r.pending.length ? `Pending:\n  ${r.pending.join("\n  ")}` : upToDate);
       else console.log(r.applied.length ? `Applied:\n  ${r.applied.join("\n  ")}` : upToDate);
+      if (r.missing.length) console.log(missingNote(r.missing));
     } finally { await db.close(); }
     return;
   }

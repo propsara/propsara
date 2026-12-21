@@ -81,7 +81,7 @@ Exports:
 5. **Check what was applied before (R2.4).** For each recorded row:
    - if the file is missing, stop: `<name> was applied to this database but is no longer in api/migrations.`
    - if its checksum differs, stop: `<name> has changed since it was applied. Put it back as it was and add a new migration instead.`
-   - Locally, both messages add: `If you do not need the data in your local database, delete api/.data/pglite to start it again.` (Deleting it also deletes its listings and APCRDA copy, so the message does not just say to delete it.)
+   - Locally (the embedded database), a missing file does not stop the run: it is returned in `missing`, and `npm run dev` and `db:migrate` print `Note: your local database has migrations from another branch: <names>. That is fine: they only add to the database.` (R2.4, revised 21 Dec 2026). A changed file still stops it, with: `If you do not need the data in your local database, delete api/.data/pglite to start it again.` Product managers send that to a developer (`CLAUDE.md`).
 6. **Apply** every file not recorded, in name order, including ones older than the newest recorded (R2.1).
    - Each file runs with `tx.exec(sql)` and is then recorded with its checksum.
    - An error is rethrown as `Migration <name> failed: <message>`, and the whole transaction rolls back (R2.2).
@@ -235,7 +235,7 @@ Assuming open question 2 is answered yes (shipped with the APCRDA work):
 | applies all files in order and records them; a second run applies nothing | R2.1, R2.2 |
 | a file older than the newest recorded is applied | R2.1 |
 | a failing file rolls back the whole run, names the file, records nothing | R2.2 |
-| a changed or missing recorded file stops the run, applying nothing | R2.4 |
+| a changed or missing recorded file stops the run, applying nothing; on the embedded database a missing one is returned in `missing` and the run goes on | R2.4 |
 | CRLF and LF versions of a file have the same checksum | R2.5 |
 | bad names, `CONCURRENTLY`, `VACUUM` and a plain `SET` or `RESET` are refused before anything runs; `SET LOCAL` is allowed | R1.4 |
 | `--dry-run` lists pending files and creates nothing | R2.6 |

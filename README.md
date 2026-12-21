@@ -18,9 +18,31 @@ npm run dev           # api on :4000, web on :5173
 ```
 
 Open http://localhost:5173. The web dev server proxies `/api` to the API.
-On startup the API creates the tables, seeds 8 sample plots, and creates the admin user from `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
+On startup the API applies any new database migrations to the local database (`api/.data/pglite`), adds 8 sample plots when there are none, and creates the admin user from `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
 
-Other scripts: `npm test` (API tests), `npm run typecheck`, `npm run build` (web build in `web/dist`).
+Other scripts: `npm test` (API tests), `npm run typecheck`, `npm run build` (web build in `web/dist`). Database changes are migration files in `api/migrations`: see "Database" in `CLAUDE.md`.
+
+## Working on PropSara with Claude
+
+Product managers make changes with Claude Code in the Claude desktop app. Claude builds each change on its own branch, shows it running, and sends it as a pull request; a developer reviews and merges it, and merging to `main` is what deploys it. `CLAUDE.md` tells Claude how to work with you.
+
+**Setting up a computer (once):**
+
+1. Install the Claude desktop app and sign in.
+2. Install [git](https://git-scm.com/downloads), [Node.js 22](https://nodejs.org/) and [GitHub's `gh` tool](https://cli.github.com/). Then, in the Terminal app, run `gh auth login` and sign in to GitHub with the account that has access to `propsara/propsara`.
+3. Get the code: in the Terminal app, run `gh repo clone propsara/propsara`.
+4. In the desktop app's Code tab, set **Runs on** to **Local** and choose the `propsara` folder as the project folder. Leave the Worktree option off: Claude works on one change at a time in this folder.
+5. Send Claude: "Set up this project on my computer and start the app."
+
+**Making a change:** describe it in plain words. For anything bigger than a wording or colour change, Claude first replies with a short summary of what will change; say yes, or correct it. Claude builds it, writes a short record of the change in `specs/` (the history of what changed and why), shows you screenshots, and when you are happy asks to send it for review. You get a pull request link; the developer may leave comments, and you can ask Claude to deal with them. The change goes live once the developer merges it.
+
+Some changes go to a developer instead, such as hosting, sign-in, new packages and the APCRDA copy; Claude will say so and can write the request up for them.
+
+**Developers:** Claude assumes it is working with a product manager. Add this line to `CLAUDE.local.md` at the repository root (it is not committed) or to your `~/.claude/CLAUDE.md`:
+
+```
+On PropSara, I am a developer.
+```
 
 ## Pages
 
@@ -121,8 +143,9 @@ One Vercel project with two services (see `vercel.json`), plus a Neon database. 
    - `WHATSAPP_NUMBER`: your business WhatsApp number for phone verification (optionally `WHATSAPP_VERIFY_TOKEN` and `WHATSAPP_APP_SECRET`)
    - `VITE_WHATSAPP`, `VITE_PHONE`: your contact numbers (used at build time)
    - `SEED_SAMPLES=true` only if you want the sample listings in production (off by default)
-4. Before the first deploy that serves APCRDA data, fill the copy from your machine: `cd api && DATABASE_URL=<Neon string> npm run lps:sync`. Until then those features stay hidden.
-5. Deploy, then check `https://<your-domain>/api/health` and that `/api/apcrda/status` shows the copy. The API's functions must run in `bom1` (Mumbai): check the `x-vercel-id` response header.
+4. Deploy from `main`. The API's build applies any new database migrations to Neon before the new version goes live, and fails the deploy if one fails (preview builds skip this). Deploy production only from `main`, never by promoting a preview.
+5. After the first deploy, which creates the APCRDA tables, fill the copy from a machine in India: `cd api && DATABASE_URL=<Neon string> npm run lps:sync`. Until then those features stay hidden.
+6. Check `https://<your-domain>/api/health` and that `/api/apcrda/status` shows the copy. The API's functions must run in `bom1` (Mumbai): check the `x-vercel-id` response header.
 
 No service calls another service (the browser calls `/api` through the public rewrite), so there are no bindings. Rate limits are kept in memory per serverless instance, so they are a soft guard, not a strict one.
 

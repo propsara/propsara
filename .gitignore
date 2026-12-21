@@ -9,3 +9,8 @@ api/.data
 # Android signing keys must never be committed
 *.keystore
 *.jks
+
+# Claude Code: personal instructions and settings, and the desktop app's per-session worktrees
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/

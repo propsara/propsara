@@ -39,12 +39,12 @@ test("R2.1 R2.2 applies every file in name order and records it with a checksum;
   });
   const db = await fresh();
   const first = await migrate(db, { dir });
-  assert.deepEqual(first, { applied: [A, B], pending: [], alreadyApplied: 0 }, "A before B, though B was written first");
+  assert.deepEqual(first, { applied: [A, B], pending: [], alreadyApplied: 0, missing: [] }, "A before B, though B was written first");
   assert.deepEqual(await recorded(db), [A, B]);
   const rows = (await db.query<{ checksum: string; applied_at: Date }>("SELECT checksum, applied_at FROM schema_migrations")).rows;
   assert.ok(rows.every((r) => /^[0-9a-f]{64}$/.test(r.checksum) && r.applied_at));
   await db.query("INSERT INTO a (note) VALUES ('x')");
-  assert.deepEqual(await migrate(db, { dir }), { applied: [], pending: [], alreadyApplied: 2 });
+  assert.deepEqual(await migrate(db, { dir }), { applied: [], pending: [], alreadyApplied: 2, missing: [] });
 });
 
 test("R2.1 a file older than the newest recorded one is still applied (two branches merged in either order)", async () => {
@@ -104,7 +104,7 @@ test("R2.7 D9 a run waits at most 10 seconds for a table, and the limit ends wit
   assert.equal(await exists(db, "c"), false);
 });
 
-test("R2.4 a changed or missing applied file stops the run before anything is applied", async () => {
+test("R2.4 a changed or missing applied file stops the run before anything is applied; locally a missing one is only noted", async () => {
   const dir = folder({ [A]: "CREATE TABLE a (id INT);" });
   const db = await fresh();
   await migrate(db, { dir });
@@ -112,11 +112,16 @@ test("R2.4 a changed or missing applied file stops the run before anything is ap
 
   writeFileSync(join(dir, A), "CREATE TABLE a (id BIGINT);");
   await assert.rejects(migrate(db, { dir }), new RegExp(`^MigrationError: ${A} has changed since it was applied`));
-  await assert.rejects(migrate(db, { dir, embedded: true }), /delete api\/\.data\/pglite/, "locally it says how to start again");
+  await assert.rejects(migrate(db, { dir, embedded: true }), /delete api\/\.data\/pglite to start it again\.$/, "locally it says how to start again");
 
   unlinkSync(join(dir, A));
-  await assert.rejects(migrate(db, { dir }), new RegExp(`${A} was applied to this database but is no longer in api/migrations`));
+  await assert.rejects(migrate(db, { dir }), new RegExp(`${A} was applied to this database but is no longer in api/migrations\\. Put it back\\.$`));
   assert.equal(await exists(db, "c"), false);
+
+  // The local database after switching to a branch without A: A is another branch's migration, so C still applies.
+  assert.deepEqual(await migrate(db, { dir, dryRun: true, embedded: true }), { applied: [], pending: [C], alreadyApplied: 1, missing: [A] });
+  assert.deepEqual(await migrate(db, { dir, embedded: true }), { applied: [C], pending: [], alreadyApplied: 1, missing: [A] });
+  assert.equal(await exists(db, "c"), true);
 });
 
 test("R2.5 line endings do not change a file's checksum", () => {
@@ -155,7 +160,7 @@ test("R1.4 badly named, non-transactional, session-changing and empty files are 
 test("R2.6 a dry run lists pending files and creates nothing", async () => {
   const dir = folder({ [A]: "CREATE TABLE a (id INT);", [B]: "CREATE TABLE b (id INT);" });
   const db = await fresh();
-  assert.deepEqual(await migrate(db, { dir, dryRun: true }), { applied: [], pending: [A, B], alreadyApplied: 0 });
+  assert.deepEqual(await migrate(db, { dir, dryRun: true }), { applied: [], pending: [A, B], alreadyApplied: 0, missing: [] });
   assert.equal(await exists(db, "schema_migrations"), false);
   assert.equal(await exists(db, "a"), false);
   await migrate(db, { dir });
