@@ -1,5 +1,5 @@
 const PALETTES: [string, string][] = [
-  ["#2b5fb8", "#0b2f3a"], ["#12667a", "#0b3340"], ["#3a6fd0", "#16367f"], ["#d4a937", "#7a5a17"], ["#1d7f93", "#1d4b9c"],
+  ["#5d9e2e", "#0f2a1a"], ["#2f7d4a", "#0f3a20"], ["#7bb03a", "#14532d"], ["#d4a937", "#7a5a17"], ["#3f8f5a", "#14532d"],
 ];
 
 /** Generated survey-map style artwork, used when a listing has no photo. */
