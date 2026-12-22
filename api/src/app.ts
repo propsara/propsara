@@ -9,13 +9,14 @@ import { authRouter } from "./auth.js";
 import { plotsRouter } from "./plots.js";
 import { adminRouter, leadsRouter } from "./leads.js";
 import { alertsAdminRouter, savedSearchRouter } from "./alerts.js";
-import { apcrdaRouter } from "./apcrda.js";
+import { apcrdaAdminRouter, apcrdaRouter, type Background, type SyncTestOptions } from "./apcrda.js";
+import { databaseAdminRouter } from "./database.js";
 import { pushRouter } from "./push.js";
 import { whatsappWebhook } from "./whatsapp.js";
 import { apiLimiters, botGuard } from "./shield.js";
 import { createMailer, type Mailer } from "./mail.js";
 
-export function createApp(db: Db, cfg: Config, deps: { mailer?: Mailer } = {}) {
+export function createApp(db: Db, cfg: Config, deps: { mailer?: Mailer; background?: Background; sync?: SyncTestOptions } = {}) {
   const app = express();
   app.set("trust proxy", 1); // behind Vercel/Vite proxy: needed for correct client IPs in rate limiting
   app.use(helmet());
@@ -45,6 +46,8 @@ export function createApp(db: Db, cfg: Config, deps: { mailer?: Mailer } = {}) {
   app.use("/api/apcrda", apcrdaRouter(db, cfg));
   app.use("/api/saved-searches", savedSearchRouter(db));
   app.use("/api/admin/alerts", alertsAdminRouter(db));
+  app.use("/api/admin/apcrda", apcrdaAdminRouter(db, cfg, { background: deps.background, sync: deps.sync }));
+  app.use("/api/admin/database", databaseAdminRouter(db));
   app.use("/api/admin", adminRouter(db, cfg));
 
   app.use("/api", (_req, res) => res.status(404).json({ error: "Not found" }));

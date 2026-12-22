@@ -3,14 +3,14 @@ import { Link } from "react-router-dom";
 import { api, errorText, useGet } from "../api";
 import { Loading } from "../components/bits";
 import PosterInfo from "../components/PosterInfo";
+import { SystemNotices, SystemTab } from "./AdminSystem";
 import { fmtPhone, inr, type Plot, type Status } from "../types";
 
-interface Stats { pending: number; approved: number; users: number; enquiries: number; requirements: number; alerts: number; apcrdaPictures: number; apcrdaMegabytes: number;
-  apcrdaCopy: { copiedAt: string | null; plots: number; codes: number; lastSync: { ok: boolean; finishedAt: string | null; error: string | null } | null } }
+interface Stats { pending: number; approved: number; users: number; enquiries: number; requirements: number; alerts: number }
 interface AlertRow { id: number; kind: string; note: string; searchName: string; phone: string; userName: string; plot: { id: number; title: string; village: string; sizeSqYd: number; totalPrice: number } }
 interface Enquiry { id: number; plotId: number | null; plotTitle: string | null; name: string; phone: string; message: string; createdAt: string }
 interface Req { id: number; name: string; phone: string; email: string; requirement: string; budgetMax: number | null; createdAt: string }
-type Tab = "pending" | "approved" | "rejected" | "enquiries" | "requirements" | "alerts" | "users";
+type Tab = "pending" | "approved" | "rejected" | "enquiries" | "requirements" | "alerts" | "users" | "system";
 interface AdminUser { accountType: "dealer" | "owner"; id: number; name: string; email: string; role: string; emailVerified: boolean; phone: string; phoneVerified: boolean; createdAt: string }
 interface WaPending { userId: number; name: string; phone: string; code: string; requestedAt: string }
 
@@ -46,13 +46,14 @@ export default function Admin() {
       : `Hi ${a.userName}, a new plot matching your "${a.searchName}" search is on PropSara: ${a.plot.title}, ${a.plot.village} (${a.plot.sizeSqYd} sq.yd, ${inr(a.plot.totalPrice)}). ${window.location.origin}/plots/${a.plot.id}`;
 
   const tabs: [Tab, string][] = [["pending", `Pending (${stats.data?.pending ?? "…"})`], ["approved", `Approved (${stats.data?.approved ?? "…"})`],
-    ["rejected", "Rejected"], ["enquiries", `Enquiries (${stats.data?.enquiries ?? "…"})`], ["requirements", `Requirements (${stats.data?.requirements ?? "…"})`], ["alerts", `WhatsApp alerts (${stats.data?.alerts ?? "…"})`], ["users", "Users"]];
+    ["rejected", "Rejected"], ["enquiries", `Enquiries (${stats.data?.enquiries ?? "…"})`], ["requirements", `Requirements (${stats.data?.requirements ?? "…"})`], ["alerts", `WhatsApp alerts (${stats.data?.alerts ?? "…"})`], ["users", "Users"], ["system", "System"]];
 
   return (
     <section><div className="wrap">
       <h1>Admin</h1>
-      {stats.data && <ApcrdaCopyStatus s={stats.data} />}
+      {tab !== "system" && <SystemNotices onOpen={() => setTab("system")} />}
       <div className="tabs">{tabs.map(([k, l]) => <button key={k} className={"chip" + (tab === k ? " on" : "")} onClick={() => setTab(k)}>{l}</button>)}</div>
+      {tab === "system" && <SystemTab />}
       {err && <div className="alert">{err}</div>}
 
       {isPlots && (!plots.data ? <Loading error={plots.error} /> : plots.data.length === 0 ? <p className="muted">Nothing here.</p> : (
@@ -122,18 +123,5 @@ export default function Admin() {
             <tr key={r.id}><td>{date(r.createdAt)}</td><td>{r.name}</td><td><a href={`tel:${r.phone}`}>{r.phone}</a><div className="muted">{r.email}</div></td>
               <td>{r.budgetMax ? inr(r.budgetMax) : "—"}</td><td>{r.requirement}</td></tr>))}</tbody></table>))}
     </div></section>
-  );
-}
-
-/** The copy of APCRDA's LPS layers that lookups, pictures and map tiles use (spec 2026-12-15-apcrda-local-copy, R6.4). Refreshed with `npm run lps:sync`. */
-function ApcrdaCopyStatus({ s }: { s: Stats }) {
-  const c = s.apcrdaCopy, last = c.lastSync;
-  const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "");
-  return (
-    <div className="muted" style={{ marginBottom: 12 }}>
-      <div>{c.copiedAt ? <>APCRDA copy of {when(c.copiedAt)}: {c.plots.toLocaleString("en-IN")} plots, {c.codes.toLocaleString("en-IN")} with a plot code.</> : <>No copy of APCRDA's LPS layers yet, so plot lookups, pictures and the map overlay are off. Run <code>npm run lps:sync</code>.</>}
-        {" "}Pictures stored: {s.apcrdaPictures} ({s.apcrdaMegabytes} MB).</div>
-      {last && !last.ok && <div className="alert" style={{ marginTop: 6 }}>Last sync{last.finishedAt ? ` (${when(last.finishedAt)})` : " (still running or stopped)"} did not replace the copy{last.error ? `: ${last.error.split("\n")[0]}` : "."}</div>}
-    </div>
   );
 }

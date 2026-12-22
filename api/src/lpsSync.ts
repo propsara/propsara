@@ -37,10 +37,66 @@ const MAX_PAGE = 2000;
 const RETRIES = 3;
 const MIN_OF_REPORTED = 0.99; // R1.7
 const MIN_OF_CURRENT = 0.9; // R1.7, skipped with --force
-const BATCH = 500;
+// Rows per insert. Each batch is one JSON parameter, so this sets the number of round trips: about 20 for the whole
+// copy. That matters when the API is in Washington and the database in Mumbai (spec 2026-12-22-admin-system-page, T5).
+const BATCH = 5000;
+
+/** Why a run failed, recorded in lps_sync.error_kind (spec 2026-12-22-admin-system-page, D4). */
+export type SyncErrorKind = "unreachable" | "layers" | "incomplete" | "smaller" | "stopped" | "other";
 
 /** A problem worth a plain message (no stack trace) when run from the command line. */
-export class SyncError extends Error {}
+export class SyncError extends Error {
+  constructor(message: string, readonly kind: SyncErrorKind = "other") { super(message); }
+}
+
+/** Another run is going (spec 2026-12-22-admin-system-page, R2.3). */
+export class SyncBusy extends SyncError {
+  constructor(readonly startedAt: Date) { super(`An update has been running since ${clockTime(startedAt)}.`); }
+}
+
+/** "10:12 am", in India's time zone: the site's admins are there. */
+export const clockTime = (d: Date) => d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
+
+/** A run still unfinished this long after it started has stopped: the function running it is long gone (R2.5). */
+export const STALE_MINUTES = 10;
+const RUN_LOCK = 7262172002; // the migration runner's advisory lock key plus one
+
+export interface RunStarter {
+  source: string;
+  startedFrom: "command" | "admin";
+  /** The admin who started it. */
+  startedBy?: number;
+}
+
+/**
+ * Records the start of a run, or refuses with SyncBusy while another is going, however it was started (R2.3).
+ * Runs left unfinished for STALE_MINUTES are first marked stopped (R2.5). The run row is the lock (D3): a
+ * transaction-level advisory lock makes the check and the insert one step, and works through Neon's pooler.
+ */
+export async function startRun(db: Db, who: RunStarter): Promise<number> {
+  return db.transaction(async (tx) => {
+    await tx.query("SELECT pg_advisory_xact_lock($1)", [RUN_LOCK]);
+    await tx.query(
+      `UPDATE lps_sync SET finished_at = now(), error = 'Stopped before it finished.', error_kind = 'stopped'
+       WHERE finished_at IS NULL AND started_at < now() - make_interval(mins => $1::int)`, [STALE_MINUTES]);
+    const running = (await tx.query<{ started_at: Date }>("SELECT started_at FROM lps_sync WHERE finished_at IS NULL ORDER BY id DESC LIMIT 1")).rows[0];
+    if (running) throw new SyncBusy(new Date(running.started_at));
+    return (await tx.query<{ id: number }>(
+      "INSERT INTO lps_sync (source, started_from, started_by) VALUES ($1, $2, $3) RETURNING id",
+      [who.source, who.startedFrom, who.startedBy ?? null])).rows[0].id;
+  });
+}
+
+/** Refuses a service root that is not APCRDA's own host (R2.2). */
+export function checkRoot(root: string, allowedHosts = ALLOWED_HOSTS): string {
+  const clean = root.replace(/\/+$/, "");
+  let url: URL;
+  try { url = new URL(clean); } catch { throw new SyncError(`Not a valid service root: ${root}`); }
+  if (!allowedHosts.includes(url.hostname)) {
+    throw new SyncError(`Refusing to read from ${url.hostname}: the sync only reads APCRDA's layers on ${ALLOWED_HOSTS.join(", ")}.`);
+  }
+  return clean;
+}
 
 export interface SyncOptions {
   root?: string;
@@ -52,6 +108,8 @@ export interface SyncOptions {
   retryBaseMs?: number;
   /** Hosts the root may point at. Only tests change this. */
   allowedHosts?: string[];
+  /** A run already recorded by startRun() (the System page). Without one, the sync starts its own, as the command line. */
+  runId?: number;
   log?: (line: string) => void;
 }
 
@@ -129,18 +187,11 @@ function bboxOf(parts: LatLng[][]) {
 
 export async function syncLps(db: Db, opts: SyncOptions = {}): Promise<SyncReport> {
   const started = Date.now();
-  const root = (opts.root ?? DEFAULT_ROOT).replace(/\/+$/, "");
+  const root = checkRoot(opts.root ?? DEFAULT_ROOT, opts.allowedHosts);
   const log = opts.log ?? (() => {});
   const delayMs = opts.delayMs ?? 1000;
   const retryBaseMs = opts.retryBaseMs ?? 2000;
   const dryRun = !!opts.dryRun;
-
-  // R2.2: only APCRDA's own host.
-  let rootUrl: URL;
-  try { rootUrl = new URL(root); } catch { throw new SyncError(`Not a valid service root: ${root}`); }
-  if (!(opts.allowedHosts ?? ALLOWED_HOSTS).includes(rootUrl.hostname)) {
-    throw new SyncError(`Refusing to read from ${rootUrl.hostname}: the sync only reads APCRDA's layers on ${ALLOWED_HOSTS.join(", ")}.`);
-  }
 
   let requests = 0, lastRequestAt = 0;
   async function getJson(path: string, params: Record<string, string>): Promise<unknown> {
@@ -168,11 +219,10 @@ export async function syncLps(db: Db, opts: SyncOptions = {}): Promise<SyncRepor
         if ((e as { final?: boolean }).final) break;
       }
     }
-    throw new SyncError(`Could not read ${path} from APCRDA: ${(last as Error)?.message ?? last}\nNothing was changed. If APCRDA's GIS site is down, try again later.`);
+    throw new SyncError(`Could not read ${path} from APCRDA: ${(last as Error)?.message ?? last}\nNothing was changed. If APCRDA's GIS site is down, try again later.`, "unreachable");
   }
 
-  const runId: number | null = dryRun ? null
-    : (await db.query<{ id: number }>("INSERT INTO lps_sync (source) VALUES ($1) RETURNING id", [root])).rows[0].id;
+  const runId: number | null = dryRun ? null : opts.runId ?? await startRun(db, { source: root, startedFrom: "command" });
 
   try {
     // 1. Check every layer before downloading anything (R1.4).
@@ -204,7 +254,7 @@ export async function syncLps(db: Db, opts: SyncOptions = {}): Promise<SyncRepor
           listing.push(`  ${svc}: ${layers.map((l) => `${l.id} ${l.name}`).join(" | ") || "(no layers)"}`);
         } catch { listing.push(`  ${svc}: could not be read`); }
       }
-      throw new SyncError(`APCRDA's layers are not as expected, so nothing was changed:\n  ${problems.join("\n  ")}\nWhat the services have now:\n${listing.join("\n")}`);
+      throw new SyncError(`APCRDA's layers are not as expected, so nothing was changed:\n  ${problems.join("\n  ")}\nWhat the services have now:\n${listing.join("\n")}`, "layers");
     }
     const legend: LegendEntry[] = (renderer!.uniqueValueInfos ?? []).map((u) => ({
       value: String(u.value), label: text(u.label) ?? String(u.value),
@@ -317,10 +367,12 @@ export async function syncLps(db: Db, opts: SyncOptions = {}): Promise<SyncRepor
     }
     if (!seen.size) short.push("plots: no plots with a code were downloaded");
     const current = (await db.query<{ n: number }>("SELECT count(*)::int AS n FROM lps_plots")).rows[0].n;
+    const otherProblems = short.length;
     if (!opts.force && current > 0 && stored < current * MIN_OF_CURRENT) {
       short.push(`plots: the new copy has ${fmt(stored)} plots, much fewer than the ${fmt(current)} in the current copy (use --force if that is expected)`);
     }
-    if (short.length) throw new SyncError(`The download is incomplete, so nothing was changed:\n  ${short.join("\n  ")}`);
+    // "smaller" only when the size check is the one problem, so it can later be accepted on purpose (R2.8).
+    if (short.length) throw new SyncError(`The download is incomplete, so nothing was changed:\n  ${short.join("\n  ")}`, otherProblems ? "incomplete" : "smaller");
 
     for (const key of LAYER_ORDER) {
       const extra = key === "plots"
@@ -350,7 +402,10 @@ export async function syncLps(db: Db, opts: SyncOptions = {}): Promise<SyncRepor
     return { dryRun, version: runId, counts, reported, legend, requests, ms: Date.now() - started };
   } catch (e) {
     if (runId != null) {
-      try { await db.query("UPDATE lps_sync SET finished_at = now(), error = $1 WHERE id = $2", [String((e as Error)?.message ?? e).slice(0, 4000), runId]); }
+      try {
+        await db.query("UPDATE lps_sync SET finished_at = now(), error = $1, error_kind = $2 WHERE id = $3",
+          [String((e as Error)?.message ?? e).slice(0, 4000), e instanceof SyncError ? e.kind : "other", runId]);
+      }
       catch { /* keep the original error */ }
     }
     throw e;

@@ -225,7 +225,7 @@ test("R3.1 R8.6 D10 a production build applies pending migrations, shows the hos
   assert.deepEqual(p.urls, [NEON]);
   assert.deepEqual(lines, [
     "Database: ep-test-123.ap-south-1.aws.neon.tech",
-    "Applied:\n  20261217-0000-baseline.sql\n  20261217-0001-lps-copy.sql",
+    `Applied:\n  ${readMigrations().map((m) => m.name).join("\n  ")}`,
     "Production matches schema.ts.",
   ]);
   assert.ok(!lines.join("\n").includes("s3cret") && !lines.join("\n").includes("neon_user"), "no credentials in the build log");
@@ -236,7 +236,7 @@ test("R3.1 R8.6 D10 a production build applies pending migrations, shows the hos
   await deploy({ env, log: (l) => lines.push(l), open: p.open });
   assert.deepEqual(lines, [
     "Database: ep-test-123.ap-south-1.aws.neon.tech",
-    "Database is up to date (2 migrations).",
+    `Database is up to date (${readMigrations().length} migrations).`,
     "Production differs from schema.ts (warning, the build continues):\n"
       + "  table apcrda_cache: in production, not in schema.ts\n"
       + "  index users_phone_uq: in schema.ts, missing in production",

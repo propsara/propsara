@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { openDb, type Db } from "./db.js";
-import { migrate } from "./migrations.js";
+import { migrate, readMigrations } from "./migrations.js";
 import { seed } from "./seed.js";
 import { createApp } from "./app.js";
 import type { Config } from "./config.js";
@@ -414,7 +414,7 @@ test("R4.2 the baseline runs on a database the old script built: old accounts st
   await old.exec(`CREATE TABLE users (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'user', created_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
   await old.query("INSERT INTO users (email, name, password_hash) VALUES ('old@test.local', 'Old', 'x')");
-  assert.deepEqual((await migrate(old)).applied, ["20261217-0000-baseline.sql", "20261217-0001-lps-copy.sql"]);
+  assert.deepEqual((await migrate(old)).applied, readMigrations().map((m) => m.name), "every migration, in order");
   assert.deepEqual((await migrate(old)).applied, [], "a second run applies nothing");
   assert.equal((await old.query("SELECT email_verified FROM users")).rows[0].email_verified, true);
   await old.query("INSERT INTO users (email, name, password_hash) VALUES ('new@test.local', 'New', 'x')");

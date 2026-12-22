@@ -19,7 +19,7 @@ Claude Code cannot tell who is at the keyboard, so that line is the only signal.
 - **Never commit to `main` or push to it.** Every change is made on its own branch and reaches `main` through a pull request that a developer reviews and merges. GitHub enforces this.
 - **Never ask for, use or store the production database address.** Production applies migrations itself when Vercel builds `main`.
 - **Before anything leaves this computer** (a push, a pull request, an issue, a comment), say in plain words what will be sent, and wait for a yes.
-- **Follow the APCRDA constraints below.** Never run `npm run lps:sync` in a cloud session (`CLAUDE_CODE_REMOTE=true`): the copy must be processed in India.
+- **Follow the APCRDA constraints below.**
 
 ## Working with a product manager
 
@@ -45,7 +45,7 @@ The PM decides what users see and do. You make the technical decisions, and a de
 - **One change at a time in this folder.** To go back to an earlier change, commit or set aside the current one, then switch to that branch.
 - **The local database.** `npm run dev` applies new migrations to it. A note about "migrations from another branch" after switching branches is normal. Never edit a migration that has already run on it; add another one. If the app will not start because of the local database, do not delete or repair it yourself: tell the PM plainly that a developer needs to fix it, and what to send them (the message).
 - **First session on a new computer:** run `npm run install:all && npm install`, check `gh auth status` (if it is not signed in, ask the PM to run `gh auth login` in the Terminal app), and start the app.
-- **The APCRDA copy** is not needed for most changes. Offer `npm run lps:sync` (about a minute; the local database grows to about 600 MB) only when a change involves the map overlay or plot lookups, and only on a computer in India. Stop the app first.
+- **The APCRDA copy** is not needed for most changes. Offer `npm run lps:sync` (about a minute; the local database grows to about 600 MB) only when a change involves the map overlay or plot lookups. Stop the app first, or press Update from APCRDA on the Admin page's System tab while it runs.
 
 ## Working with a developer
 
@@ -106,6 +106,8 @@ The `test` script lists test files explicitly: add a new `*.test.ts` to it in `a
   7. the routers.
 - **Auth:** the JWT parser only reads a Bearer token if one is sent. Each route enforces access itself with `requireAuth`, `requireAdmin` or `requireVerified` from `http.ts`.
 - **Errors:** throw `HttpError(status, message)`. Zod parse errors become 400 in `errorHandler`.
+- **Endpoints are resources, not screens.** Each endpoint returns one kind of thing (`/api/admin/apcrda/runs`, `/api/admin/database/migrations`), and a page combines the ones it needs. Start an action by creating a resource (`POST /api/admin/apcrda/runs`), not with an endpoint named after the action. Don't shape a response around one page's layout. `/api/admin/stats` (the Admin page's tab counts) is an older exception, not a model.
+- **Code is organised by resource too.** A resource's routes, its admin routes included, live in that resource's file (`alertsAdminRouter` in `alerts.ts`, `apcrdaAdminRouter` in `apcrda.ts`), and its tests follow it. Don't name a file after a screen: the Admin page's System tab is served by `apcrda.ts` and `database.ts`, not a `system.ts`.
 - **`botGuard` rejects curl and other non-browser user agents** when rate limiting is on. Send a browser `User-Agent` when calling the local API by hand.
 - **Routers:**
 
@@ -117,26 +119,27 @@ The `test` script lists test files explicitly: add a new `*.test.ts` to it in `a
 | `auth.ts` | accounts, email verification |
 | `push.ts` | web push |
 | `whatsapp.ts` | WhatsApp phone verification webhook |
-| `apcrda.ts` | APCRDA lookups, pictures, tiles |
+| `apcrda.ts` | APCRDA lookups, pictures, tiles, and the admin router at `/api/admin/apcrda` (the copy and its update runs) |
+| `database.ts` | the admin router at `/api/admin/database`: migrations applied or missing, table differences |
 
 - **Shared logic:** `filters.ts` (search filter parsing and SQL), `pricing.ts` (price check against the village median, price history).
 - **Settings:** all environment settings are read in `config.ts`; `api/.env.example` lists them. Production refuses to start without `DATABASE_URL` or `JWT_SECRET`; in development a missing `JWT_SECRET` gets a random one, so sign-ins reset on restart.
 
 ## APCRDA LPS copy
 
-Spec: `specs/2026-12-15-apcrda-local-copy`. Lookups, plan pictures and the map overlay come from PropSara's own copy of APCRDA's public LPS layers. Nothing at request time contacts APCRDA.
+Spec: `specs/2026-12-15-apcrda-local-copy`. Lookups, plan pictures and the map overlay come from PropSara's own copy of APCRDA's public LPS layers. Only the sync contacts APCRDA: the command, or an admin's update on the Admin page's System tab.
 
 - **`lpsSync.ts`** (`npm run lps:sync`):
   - checks APCRDA's ArcGIS layers against `LAYERS`;
   - downloads everything into memory and checks it is complete;
   - writes `lps_plots`, `lps_features` and the run record in one transaction.
+  - Each run is a row in `lps_sync`, started by `startRun()`: one at a time, whether from the command or the System tab (an advisory lock and the unfinished row); a run unfinished after 10 minutes counts as stopped. The System tab's update answers at once and carries on with `waitUntil`, within the function's 300 seconds (spec `specs/2026-12-22-admin-system-page`).
   - The field allow-list in `LAYERS` is the privacy control. APCRDA's plot layer also holds Aadhaar numbers, names, mobile numbers, addresses and registration details; never request, store or log them.
 - **`lpsRender.ts`** draws pictures and map tiles as SVG, coloured by the LPS legend copied at sync, then renders them with resvg and the bundled Noto Sans. Bump `RENDER_VERSION` whenever the drawing changes: it is part of tile URLs and stored-picture keys.
 - **`apcrda.ts`** serves the routes. Pictures are stored per copy in `lps_pictures`. Tiles carry no plot numbers or codes.
 - **`lpsStore.ts`** has the Web Mercator helpers and legend types; the tables are in `api/migrations/20261217-0001-lps-copy.sql`.
 - **Tests** run against a fake ArcGIS server and the sample copy in `lpsTestCopy.ts`.
 - **Constraints:**
-  - The data must stay in India: Neon `aws-ap-south-1`, Vercel functions in `bom1`.
   - No per-plot details on the map overlay.
   - No endpoint that lists or exports plots in bulk.
   - Credit APCRDA, with the copy date, wherever the data is shown.

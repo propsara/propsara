@@ -316,11 +316,15 @@ test("R4.4 R6.4 R6.5 approval draws the pictures ahead of time; Admin redraws th
   const noCode = (await x.call("POST", "/plots", { ...plotBody, plotCode: "", title: "No code" }, admin)).body;
   assert.equal((await x.call("POST", `/admin/plots/${noCode.id}/apcrda-refresh`, undefined, admin)).status, 400);
 
+  // R6.4 moved to the Admin page's System tab (spec 2026-12-22-admin-system-page, R2.10).
+  const sys = (await x.call("GET", "/admin/apcrda", undefined, admin)).body;
+  assert.equal(sys.pictures.count, 3);
+  assert.ok(sys.pictures.megabytes >= 0);
+  assert.equal(sys.copy.plots, 3);
+  assert.ok(sys.copy.copiedAt);
+  const [last] = (await x.call("GET", "/admin/apcrda/runs?limit=1", undefined, admin)).body;
+  assert.equal(last.outcome, "updated");
+  assert.equal(last.error, null);
   const stats = (await x.call("GET", "/admin/stats", undefined, admin)).body;
-  assert.equal(stats.apcrdaPictures, 3);
-  assert.ok(stats.apcrdaMegabytes >= 0);
-  assert.equal(stats.apcrdaCopy.plots, 3);
-  assert.ok(stats.apcrdaCopy.copiedAt);
-  assert.equal(stats.apcrdaCopy.lastSync.ok, true);
-  assert.equal(stats.apcrdaCopy.lastSync.error, null);
+  assert.equal(stats.apcrdaCopy, undefined, "the Admin page's stats are its tab counts only");
 });

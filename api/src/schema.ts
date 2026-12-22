@@ -122,6 +122,9 @@ export const schema = {
       counts: { type: "jsonb", default: "'{}'::jsonb" },
       legend: { type: "jsonb", default: "'[]'::jsonb" },
       error: { type: "text", nullable: true },
+      started_from: { type: "text", default: "'command'::text" },
+      started_by: { type: "integer", nullable: true, references: "users.id", onDelete: "set null" },
+      error_kind: { type: "text", nullable: true },
     },
   },
   phone_verifications: {
@@ -245,3 +248,11 @@ export const schema = {
     },
   },
 } as const satisfies SchemaInfo;
+
+/** Every migration this version of the code includes, in order. The System page compares it with the database
+ *  (spec 2026-12-22-admin-system-page, D6): the deployed API has no api/migrations folder to read. */
+export const migrations = [
+  "20261217-0000-baseline.sql",
+  "20261217-0001-lps-copy.sql",
+  "20261222-0739-lps-sync-runs.sql",
+] as const;

@@ -328,6 +328,9 @@ Measured on the local embedded database during development and on a Vercel previ
 5. Import the `Plots_Phase-1-5.xlsx` listings with `importPlots.ts`.
 
 **Production, after R9.5 is met:**
+
+*22 Dec 2026: replaced by `specs/2026-12-22-admin-system-page`, section 11. R9.1 and R9.5 are set aside (D5 there), and the copy is filled by pressing Update from APCRDA on the Admin page's System tab, not from a machine in India. Steps 1 and 6 were already done.*
+
 1. Confirm Indian Entity status (open question 1) and complete the negative-list check (R9.3).
 2. If needed, move Neon to `aws-ap-south-1` and set the Vercel region to `bom1` (R9.1).
 3. Run `DATABASE_URL=<neon> npm run lps:sync` from a machine in India. This creates only the `lps_*` tables, so the live site is unaffected (R1.13).

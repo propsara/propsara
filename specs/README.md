@@ -37,3 +37,4 @@ Claude writes the spec while it builds the change, and it goes in the same pull 
 | 15 Dec 2026 | [APCRDA local copy](2026-12-15-apcrda-local-copy/requirements.md) | In progress |
 | 16 Dec 2026 | [Search: full-width map and filter bar](2026-12-16-search-full-map/requirements.md) | Draft |
 | 17 Dec 2026 | [Schema migrations](2026-12-17-schema-migrations/requirements.md) | In progress |
+| 22 Dec 2026 | [Admin System page](2026-12-22-admin-system-page/requirements.md) | In progress |
