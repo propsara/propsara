@@ -38,6 +38,8 @@ Built on 22 Dec 2026, after the product manager agreed the brief and the answers
   *Covers R1–R5.*
 - [x] **T13 Filter changes zoom the map.** `fitting` set when the URL's filters change, not before; fit only to the results of the whole-area search (`from` from `useGet`); sort order excluded; the selection check asks the server about the selected plot alone.
   *Covers R6, R2.5. Done when:* zoomed in on one village, picking another shows all its plots with the map moved to them, and no search uses the old filters.
+- [x] **T14 No plots shown.** The two messages and their buttons, in the list or over the map; the one-plot question that tells them apart; Telugu.
+  *Covers R7. Done when:* dragging the map off Rayapudi's plots says "No plots in this part of the map." and its button brings all 28 back, and a filter with no plots anywhere says so with Clear filters, in every view.
 - [x] **T12 Close.** Status `Record` in `specs/README.md`, as for every change made with a product manager.
 
 ## T11 results
@@ -97,5 +99,21 @@ Before the fix, on the live code and on this branch: zoomed in over Velagapudi, 
 | R6.3 Picking a village makes two searches, both with the new filter: the whole area, then the fitted view | Pass |
 | R2.5 Type: Residential (275 plots, more than the 50 shown) keeps a selected residential plot; Type: Commercial clears it | Pass |
 | The 1440, 1280 and 390 px suites above, rerun after the fix | All pass |
+
+**R7, no plots shown (1440 × 900 and 390 × 844, T14)**
+
+| Check | Result |
+| --- | --- |
+| R7.1 Map and list, nothing matches (min size 1000, max size 150): "No plots match your filters." in the list, with Clear filters, which brings the 417 plots back | Pass |
+| R7.1, R7.3 Full map, nothing matches: the same message as a toast at the top of the map, and not also in the hidden list | Pass |
+| R7.3 The toast covers none of the map's buttons: at 1440 and 1000 px, in Telugu, and at 390 px (below the zoom buttons and layers) | Pass |
+| R7.2 Map and list, Rayapudi chosen, map dragged off its plots: "No plots in this part of the map." with "Show all matching plots", which brings back all 28, on screen | Pass |
+| R7.2 Telling the cases apart takes one extra search, for one plot, without the map's area | Pass |
+| R7.2, R7.3 Full map, no filters, zoomed in over empty farmland: the message over the map with "Show all plots", which brings the 417 back | Pass |
+| R7.2, R7.3 Phone map (dark scheme), Rayapudi, swiped off its plots: the message over the map; the button brings the 28 back | Pass |
+| R7.1 Phone list, nothing matches: the message in the list | Pass |
+| R7.3 The message has `role="status"` | Pass |
+| R5.3 Telugu for both messages and buttons | Pass |
+| The 1440, 1280 and 390 px suites and the R6 checks, rerun after this change | All pass |
 
 **R5.3, R5.4:** screenshots in Telugu (map and list with a selection, full map, filter bar at 1280 px) and in the dark scheme (full map with the panel, phone map with the panel) were checked by eye. All new text shows in Telugu; the panel, map button, filters and floating button read correctly in both schemes.

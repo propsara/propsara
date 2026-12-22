@@ -102,6 +102,14 @@ Found while building (22 Dec 2026), on the live site too: after a filter change 
 - **R6.2** Changing only the sort order shall leave the map where it is.
 - **R6.3** A filter change shall not search with the old filters on the way.
 
+### R7 When no plots are shown
+
+Found while building (22 Dec 2026): in full map and on the phone's map the list is hidden, so with no plots the pins simply vanished and only "0 plots" changed. And when a buyer moved the map to an area without listings, the list said "No plots match. Try clearing a filter.", which is wrong advice: the filters were fine.
+
+- **R7.1** When no plot matches the filters anywhere, the page shall say "No plots match your filters." with a Clear filters button. With no filters chosen, it says "No plots are listed yet.", with no button.
+- **R7.2** When plots match but none is in the part of the map on screen, the page shall say "No plots in this part of the map." with a "Show all matching plots" button ("Show all plots" with no filters chosen). The button searches the whole capital and zooms the map to the plots, as after a filter change (R6.1).
+- **R7.3** The message shall show in the list, or as a toast at the top of the map when the list is hidden (full map, the phone's map), clear of the map's buttons, and be announced to screen readers.
+
 ## Decisions
 
 | # | Decision | Why |
@@ -117,6 +125,7 @@ Found while building (22 Dec 2026), on the live site too: after a filter change 
 | D9 | The panel has WhatsApp as well as Call | Agreed 22 Dec 2026. The list cards have both, and many buyers prefer WhatsApp. |
 | D10 | On the phone map, the floating button and the panel are lifted above the map's credits | Found while building: in the mockup the List button covered part of the credit line. PropSara credits OpenStreetMap and APCRDA, with the copy date, wherever the data is shown. |
 | D11 | A filter change zooms the map to fit the plots found (R6) | Agreed 22 Dec 2026. It is what the page was meant to do, and how map searches usually behave. The other choice, leaving the map where it is with a note such as "28 more plots outside this view", keeps a buyer's place but leaves them to find the plots. |
+| D12 | Tell "nothing matches" apart from "nothing here" (R7) | Agreed 22 Dec 2026. Moving the map is the only way to reach "nothing here", and it cannot be prevented without the list no longer following the map, so the page says which case it is and offers the way back. |
 
 ## Open questions
 

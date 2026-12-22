@@ -352,6 +352,17 @@ body.fullmap footer.site{display:none}
 .pp.compact .pp-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pp.compact .pp-body{padding:10px 12px 12px}
 
+/* No plots shown (R7): in the list, and as a toast at the top of the map when the list is hidden. The toast has the phone's
+   floating button's colours: --ink is light in the dark scheme, so they swap with it, and the button takes the text colour. */
+.noplots{display:grid;gap:10px;justify-items:start;padding:16px;color:var(--muted)}
+.noplots p{margin:0}
+.mapcol .noplots{position:absolute;z-index:1000;top:12px;left:0;right:0;margin-inline:auto;width:max-content;max-width:min(560px,calc(100% - 24px));
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 14px;padding:8px 8px 8px 16px;border-radius:14px;
+  background:var(--ink);color:var(--surface);font-weight:600;font-size:.92rem;box-shadow:var(--shadow-lg);animation:toast-in .2s ease-out both}
+.mapcol .noplots .btn,.mapcol .noplots .btn:hover{background:transparent;color:inherit;border:1.5px solid color-mix(in srgb,currentColor 45%,transparent);box-shadow:none}
+.mapcol .noplots .btn:hover{border-color:currentColor}
+@keyframes toast-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+
 /* The compare tray sits at the bottom left, where the panel goes: on the search page it moves right, above the map's credits. */
 @media(min-width:901px){body.fullmap .tray{left:auto;right:16px;bottom:36px}}
 
@@ -381,6 +392,8 @@ body.fullmap footer.site{display:none}
   /* Over the map, the button and the panel sit above the map's credits, which must stay readable (OpenStreetMap, APCRDA and the copy date). */
   .mapapp[data-view=map] .float-toggle{bottom:calc(44px + env(safe-area-inset-bottom))}
   .pp.compact{bottom:100px}
+  /* On a phone the map's zoom buttons and layers fill its top edge, so the toast sits just below them. */
+  .mapcol .noplots{top:84px}
   body.fullmap .tray{left:16px;right:16px;bottom:72px}
   body:has(.mapapp[data-view=map]) .tray{bottom:100px}
   body:has(.tray) .pp.compact{bottom:170px}

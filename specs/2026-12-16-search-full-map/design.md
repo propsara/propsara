@@ -100,6 +100,14 @@ Phone
 - While `fitting`, the search leaves out the map's area. `useGet` now also returns `from`, the path its `data` came from, and the map is told to fit (`fit={fitNow}`) only when `from` is the current path, so it never fits to the previous results still on screen. `fitting` then ends. Because `bounds` was cleared, that causes no new search; the fit's own `moveend` narrows the list to the fitted view, as on first load.
 - Each filter change makes two searches, the whole area and then the fitted view, instead of three or four.
 
+### No plots shown (R7)
+
+- When a search of the map's area finds nothing, the page asks once more, without the area and with `limit=1`, whether any plot matches the filters at all. That answer tells "no plots in this part of the map" from "no plots match your filters". A search of the whole area that finds nothing needs no second question. While a fit is on its way, or the second answer is not in yet, no message shows, so a wrong one never flashes.
+- The second answer is read only when its `from` is the current question, so an answer for earlier filters is never used.
+- "Show all matching plots" clears `bounds` and starts a fit, the same as a filter change (R6), without changing the filters or the selection.
+- The message is one `div.noplots` with `role="status"`. It goes in the list, or over the map when the list is hidden; in full map it is not also put in the hidden list.
+- Over the map it is a toast: one row (it wraps if it must), top centre, 12 px down; on a phone 84 px down, below the zoom buttons and layers. It has the phone floating button's colours (ink, with the surface colour for text, so they swap in the dark scheme) and its button is outlined in the text colour. It slides in over 0.2 s, not with reduced motion. A first version in the middle of the map was changed to this at the product manager's request (22 Dec 2026).
+
 ### Filter bar (R4)
 
 - Each filter becomes `<label class="fsel"><span>Type</span><select …/></label>` (a `FilterSelect` component in `Search.tsx`). Wrapping the select in its label keeps the name announced with the control, and the name does not take clicks, so a click on it opens the select. The select is `appearance: none`. Its left padding comes from the name's width, measured per language (names differ in Telugu) and again once the font has loaded, and set as `--lw`.
@@ -124,6 +132,7 @@ Phone
 | Filter names | Type, Location, Facing | existing |
 | Filters button | Filters | ఫిల్టర్లు (it had no Telugu before) |
 | Phone button | List / Map | జాబితా / మ్యాప్ (not in `i18n.tsx` before, contrary to the first draft) |
+| No plots (R7) | No plots match your filters. · No plots in this part of the map. · No plots are listed yet. · Show all matching plots · Show all plots | the first existed; మ్యాప్‌లోని ఈ భాగంలో ప్లాట్లు లేవు. · ఇంకా ఏ ప్లాట్లూ లిస్ట్ కాలేదు. · సరిపోలే అన్ని ప్లాట్లు చూపించండి · అన్ని ప్లాట్లు చూపించండి |
 
 The panel's size and facing line uses the plot's facing as stored ("East-West facing"), as the cards do.
 
@@ -131,7 +140,7 @@ The panel's size and facing line uses the plot's facing as stored ("East-West fa
 
 | File | Change |
 | --- | --- |
-| `web/src/pages/Search.tsx` | `view` from the URL for both screen sizes; filter changes search the whole area and fit the map (R6); the selected plot and the check after a filter change; `FilterSelect` (`.fsel`), order and count placement; the map button; `PlotPanel`; phone floating button replaces `.view-toggle`; Escape |
+| `web/src/pages/Search.tsx` | `view` from the URL for both screen sizes; filter changes search the whole area and fit the map (R6); the no-plots messages (R7); the selected plot and the check after a filter change; `FilterSelect` (`.fsel`), order and count placement; the map button; `PlotPanel`; phone floating button replaces `.view-toggle`; Escape |
 | `web/src/components/MapView.tsx` | `selected`, `onSelect`, `keepClear`, `cornerControl`; selected pin icon; selected plot left out of clusters; Enter and Space on pins and clusters; focus kept across redraws; map click clears; pan clear of the panel; one search after a resize |
 | `web/src/components/PlotPanel.tsx` | new |
 | `web/src/components/PlotCard.tsx` | `selected` prop, outline and scroll into view; `PlotThumb` and `useReach` moved out of the card for the panel to share |

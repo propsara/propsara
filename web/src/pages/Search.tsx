@@ -115,13 +115,16 @@ export default function Search() {
   const fitNow = fitting && !!data && from === path;
   useEffect(() => { if (fitNow) setFitting(false); }, [fitNow]);
 
+  /** The search for the plots that match the filters, anywhere, without the sort order or a limit. */
+  const matching = () => { const q = new URLSearchParams(); FILTERS.forEach((k) => sp.get(k) && q.set(k, sp.get(k)!)); return q; };
+  const narrowed = FILTERS.some((k) => sp.get(k));
+
   // After a filter change, the selection stays only if its plot still matches (R2.5). The results show at most the first 50 plots,
   // so the server is asked about this plot alone, by a tiny area around its pin.
   useEffect(() => {
     const s = selectedNow.current;
     if (!s || s.lat == null || s.lng == null) return;
-    const q = new URLSearchParams();
-    FILTERS.forEach((k) => sp.get(k) && q.set(k, sp.get(k)!));
+    const q = matching();
     const near = { minLat: s.lat - 1e-7, maxLat: s.lat + 1e-7, minLng: s.lng - 1e-7, maxLng: s.lng + 1e-7 };
     Object.entries(near).forEach(([k, v]) => q.set(k, String(v)));
     q.set("limit", "50");
@@ -145,6 +148,27 @@ export default function Search() {
     setMore(false);
     setSp(mapOnly ? { view: "map" } : {}, { replace: true }); // clearing the filters keeps the view
   };
+
+  // No plots shown (R7): say whether none match anywhere, or none are in the part of the map on screen. When a search of the map's
+  // area finds none, the whole area is asked once more whether any plot matches (one plot is enough to know).
+  const areaEmpty = !!data && data.total === 0 && /[?&]minLat=/.test(from ?? "");
+  const anyQuery = matching(); anyQuery.set("limit", "1");
+  const anywherePath = areaEmpty ? "/plots?" + anyQuery.toString() : null;
+  const anywhere = useGet<PlotPage>(anywherePath);
+  const nothing: "elsewhere" | "unmatched" | "unlisted" | null =
+    !data || data.total > 0 || (fitting && from !== path) ? null // plots to show, or new results on their way
+      : !areaEmpty ? (narrowed ? "unmatched" : "unlisted")
+        : !anywhere.data || anywhere.from !== anywherePath ? null // still asking
+          : anywhere.data.total > 0 ? "elsewhere" : narrowed ? "unmatched" : "unlisted";
+  const noPlots = nothing && (
+    <div className="noplots" role="status">
+      <p>{t(nothing === "elsewhere" ? "No plots in this part of the map." : nothing === "unmatched" ? "No plots match your filters." : "No plots are listed yet.")}</p>
+      {/* Back to the plots: the whole area again, with the map zoomed to them, as after a filter change (R6.1). */}
+      {nothing === "elsewhere" && <button type="button" className="btn alt sm" onClick={() => { setBounds(null); setFitting(true); }}>
+        <T>{narrowed ? "Show all matching plots" : "Show all plots"}</T></button>}
+      {nothing === "unmatched" && <button type="button" className="btn alt sm" onClick={clear}><Icon name="close" size={16} /> <T>Clear filters</T></button>}
+    </div>
+  );
 
   const total = data?.total ?? 0;
   const plotsWord = t(total === 1 ? "plot" : "plots");
@@ -201,9 +225,11 @@ export default function Search() {
               <MapView plots={data.items} fit={fitNow} onMove={setBounds} height="100%" selected={selected} onSelect={setSelected} keepClear={panelEl} cornerControl={mapButton} />
               {/* In map and list the selected plot is shown by its card; with the map alone, by the panel (R2.3, R2.4). */}
               {selected && mapOnly && <PlotPanel key={selected.id} ref={setPanelEl} plot={selected} compact={mobile} onClose={() => deselect(true)} />}
+              {/* With the list hidden, the message about no plots goes over the map (R7.3). */}
+              {mapOnly && noPlots}
             </div>
           )}
-          {showList && <div className="list" id="results">{data.items.length === 0 ? <p className="muted" style={{ padding: 16 }}><T>No plots match. Try clearing a filter.</T></p>
+          {showList && <div className="list" id="results">{data.items.length === 0 ? !mapOnly && noPlots
             : data.items.map((p) => <PlotCard key={p.id} plot={p} row selected={!mapOnly && p.id === selected?.id} />)}</div>}
           {mobile && <button type="button" className="float-toggle" onClick={() => setView(!mapOnly)}>
             <Icon name={mapOnly ? "list" : "map"} size={18} /> <T>{mapOnly ? "List" : "Map"}</T></button>}
