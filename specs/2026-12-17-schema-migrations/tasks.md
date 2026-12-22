@@ -44,6 +44,7 @@
   - How long the step took. The build machine may be far from the Mumbai database, and the comparison makes about three queries per table.
   - Find out whether promoting a preview to production rebuilds it.
   - If `vercel-build` did not run, switch to `buildCommand` on the `api` service and check again.
+  *22 Dec 2026:* the first production deploy (pull request #1) put the new code live without migrating: `/api/health` answers, but `/api/apcrda/status` returns 500, which only happens when `lps_sync` is missing. The build log is not available to the user, so `vercel-build` is taken not to have run. Switched to `"buildCommand": "npm run vercel-build"` on the `api` service. Check without logs: on a preview, `/api/health` still answers; after the next production deploy, `/api/apcrda/status` returns 200 with `"enabled": false` until the first sync.
   *Covers D2, risks in design section 10.*
 
 ## Phase 4: Guidance and the APCRDA spec
