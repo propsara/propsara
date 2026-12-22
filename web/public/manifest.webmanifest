@@ -7,8 +7,8 @@
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#0b3340",
-  "theme_color": "#0b3340",
+  "background_color": "#faf6ea",
+  "theme_color": "#faf6ea",
   "categories": [
     "business",
     "lifestyle"

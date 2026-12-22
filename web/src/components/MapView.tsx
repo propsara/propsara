@@ -10,7 +10,7 @@ import { inr, type Plot } from "../types";
 const PIN_SVG = `<svg viewBox="0 0 38 48" width="38" height="48" aria-hidden="true">
   <defs><linearGradient id="spPinG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6e3a0"/><stop offset="1" stop-color="#c9962c"/></linearGradient></defs>
   <path d="M19 1.5C9.9 1.5 2.5 8.7 2.5 17.6 2.5 29.8 19 46 19 46s16.5-16.2 16.5-28.4C35.5 8.7 28.1 1.5 19 1.5z" fill="url(#spPinG)" stroke="#7a5a17" stroke-width="1.5"/>
-  <path d="M19 9.5l7.2 6.3V24h-4.6v-5h-5.2v5h-4.6v-8.2z" fill="#0b2f3a"/></svg>`;
+  <path d="M19 9.5l7.2 6.3V24h-4.6v-5h-5.2v5h-4.6v-8.2z" fill="#2a2112"/></svg>`;
 const pinIcon = L.divIcon({ className: "sp-pin", html: PIN_SVG, iconSize: [38, 48], iconAnchor: [19, 46], popupAnchor: [0, -42] });
 
 export interface Bounds { minLat: number; maxLat: number; minLng: number; maxLng: number }
@@ -162,7 +162,7 @@ export default function MapView({ plots, fit = true, onMove, height = 380, polyg
   useEffect(() => {
     const m = map.current;
     if (!m || !polygon || polygon.length < 3) return;
-    const poly = L.polygon(polygon, { color: "#d4a937", weight: 3, fillColor: "#1d4b9c", fillOpacity: 0.25 }).addTo(m);
+    const poly = L.polygon(polygon, { color: "#d4a937", weight: 3, fillColor: "#b8861f", fillOpacity: 0.25 }).addTo(m);
     m.fitBounds(poly.getBounds(), { padding: [40, 40], maxZoom: 19 });
     return () => { poly.remove(); };
   }, [polygon]);
