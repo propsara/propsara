@@ -83,7 +83,7 @@ New listings from regular users start as `pending` and appear publicly only afte
 
 Plot lookups, plan-view pictures and the map's LPS plot overlay all come from **PropSara's own copy** of APCRDA's public LPS layers, the ones behind APCRDA's [GIS @ Amaravati LPS app](https://gis.apcrda.org/APCRDA/apps/lps/). Visitors' requests never reach APCRDA, and the site keeps working when APCRDA's GIS is down. The design and its reasons are in [`specs/2026-12-15-apcrda-local-copy`](specs/2026-12-15-apcrda-local-copy/).
 
-**Refreshing the copy.** Run the sync by hand whenever you want APCRDA's latest records (it takes a few minutes and about 55 requests):
+**Refreshing the copy.** Whenever you want APCRDA's latest records, sign in as admin, open **Admin → System**, and press **Update from APCRDA**. The update runs on the server for a minute or two (about 63 requests to APCRDA) and carries on if you leave the page. Only one runs at a time. The same sync runs from the command line:
 
 ```bash
 cd api
@@ -94,7 +94,7 @@ npm run lps:sync                # replace the copy
 - It reads `DATABASE_URL`, or the local embedded database when that is empty. **Stop the dev server first** when using the embedded one: only one process can open it.
 - It checks APCRDA's layers before downloading. If a layer was renamed, lost a field or changed its legend, it stops and lists what the services have now, so the code can be updated.
 - The copy is replaced in one transaction, and only when the download is complete: at least 99% of what APCRDA reports, and not much smaller than the current copy (`--force` accepts a big drop). Otherwise nothing changes. `--delay MS` sets the pause between requests (default 1000).
-- Each run is recorded, and **Admin** shows the copy date, plot count and whether the last sync failed.
+- Each run is recorded with who started it. **Admin → System** shows the copy's date and counts, the stored pictures, and the last 10 runs with the reason for any failure. The Admin page shows a notice when there is no copy or the last run failed.
 
 **What the site shows from it:**
 - `GET /api/apcrda/:code`: village, plot number and category, township/sector/colony/block, earlier plot code, allotted extent, dimensions, the four neighbours, the boundary, **facing worked out from the road side**, **nearby allotments**, and burial grounds or water bodies within 1 km. `fetchedAt` is the copy date. `GET /api/apcrda/search?q=2974-11-C18` finds full codes from their last parts.
@@ -104,7 +104,6 @@ npm run lps:sync                # replace the copy
 
 **Rules this follows:**
 - **No personal data.** APCRDA's plot layer also holds Aadhaar numbers, names, mobile numbers, addresses and registration details. The sync asks only for a fixed list of other fields, so those never reach us.
-- **Kept in India.** The data is finer than 1 m, so under the DST geospatial guidelines (2021) the copy must be stored and processed in India: the database in Neon `aws-ap-south-1` (Mumbai) and the API in Vercel `bom1`. Pictures and tiles are sent with `Cache-Control: private`, so the CDN does not keep copies elsewhere.
 - **No bulk access.** Nothing lists or exports plots. Lookups, searches and first drawings of a picture share a limit of 300 an hour per visitor; tiles have their own limit of 3,000 per 10 minutes.
 - **Credit.** Wherever APCRDA data is shown, the site says it comes from PropSara's copy of APCRDA's records, with the copy date and a link to the LPS app.
 - The data is indicative. The site tells buyers to confirm with APCRDA and a local advocate.
@@ -133,7 +132,7 @@ Settings (API): `APP_URL`, `MAIL_FROM` and either `RESEND_API_KEY` or `SMTP_URL`
 
 One Vercel project with two services (see `vercel.json`), plus a Neon database. Both are served from one domain: `/api/*` goes to the Express service (`api/`) and everything else to the Vite app (`web/`), so no CORS or API URL setup is needed.
 
-1. **Neon**: create a project at neon.tech **in the AWS Asia Pacific (Mumbai) region, `aws-ap-south-1`**, and copy the **pooled** connection string. The APCRDA copy must be stored in India (see above).
+1. **Neon**: create a project at neon.tech and copy the **pooled** connection string. PropSara's is in AWS Asia Pacific (Mumbai), `aws-ap-south-1`.
 2. **Vercel**: import the repo as a single project (leave the root directory as the repo root). Vercel reads `vercel.json` and builds both services.
 3. Add environment variables to the project:
    - `DATABASE_URL`: the Neon connection string
@@ -144,8 +143,8 @@ One Vercel project with two services (see `vercel.json`), plus a Neon database. 
    - `VITE_WHATSAPP`, `VITE_PHONE`: your contact numbers (used at build time)
    - `SEED_SAMPLES=true` only if you want the sample listings in production (off by default)
 4. Deploy from `main`. The API's build applies any new database migrations to Neon before the new version goes live, and fails the deploy if one fails (preview builds skip this). Deploy production only from `main`, never by promoting a preview.
-5. After the first deploy, which creates the APCRDA tables, fill the copy from a machine in India: `cd api && DATABASE_URL=<Neon string> npm run lps:sync`. Until then those features stay hidden.
-6. Check `https://<your-domain>/api/health` and that `/api/apcrda/status` shows the copy. The API's functions must run in `bom1` (Mumbai): check the `x-vercel-id` response header.
+5. After the first deploy, sign in as admin, open **Admin → System**, and press **Update from APCRDA**. Until the first update finishes, the APCRDA features stay hidden. **Admin → System** also says whether the database has every migration the deployed code needs.
+6. Check `https://<your-domain>/api/health` and that `/api/apcrda/status` shows the copy.
 
 No service calls another service (the browser calls `/api` through the public rewrite), so there are no bindings. Rate limits are kept in memory per serverless instance, so they are a soft guard, not a strict one.
 

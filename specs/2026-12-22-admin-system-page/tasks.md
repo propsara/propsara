@@ -40,8 +40,9 @@
 
 ## Phase 3: Documentation
 
-- [ ] **T8 Documents.** README, `CLAUDE.md` and the APCRDA spec (section 9).
+- [x] **T8 Documents.** README, `CLAUDE.md` and the APCRDA spec (section 9).
   *Covers R6, D5.*
+  - Done 22 Dec 2026. README: refreshing the copy and deploy step 5 point to Admin → System; the "Kept in India" rule and the Mumbai requirements are gone. `CLAUDE.md`: only the sync contacts APCRDA (the command or the System tab); `system.ts` in the routers table; how runs work under `lpsSync.ts`; the India rules removed. APCRDA spec: R1.1, R6.4 and D2 point here; R9.1, R9.5 and T22 set aside (D5); design section 15's production steps and T23 point to section 11 and T9 here.
 
 ## Phase 4: Production (needs the user)
 

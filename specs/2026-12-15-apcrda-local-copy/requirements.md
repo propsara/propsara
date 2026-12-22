@@ -45,7 +45,7 @@ We want to stop depending on APCRDA's live service. We will keep our own copy of
 
 ### R1 Copying APCRDA's layers (sync)
 
-- **R1.1** The system shall provide a command, `npm run lps:sync` (run in `api/`), that copies APCRDA's layers into the database named by `DATABASE_URL`, or into the local embedded database when `DATABASE_URL` is not set.
+- **R1.1** The system shall provide a command, `npm run lps:sync` (run in `api/`), that copies APCRDA's layers into the database named by `DATABASE_URL`, or into the local embedded database when `DATABASE_URL` is not set. *(22 Dec 2026: an admin can also start the same sync from the Admin page's System tab; `specs/2026-12-22-admin-system-page`, R2.2.)*
 - **R1.2** The sync shall copy the LPS plots, roads, burial grounds and water bodies from the LPS app's service, and allotted lands from the service that holds them. The exact layers are fixed in the design (section 2).
 - **R1.3** The sync shall copy the plots layer's legend: each zone's label, fill colour and outline colour.
 - **R1.4** Before downloading, the sync shall check each layer's name, that every field it needs exists, and that the legend is keyed on the zone field. If anything differs it shall stop, change nothing, and say what is wrong and which layers the service does have.
@@ -99,7 +99,7 @@ We want to stop depending on APCRDA's live service. We will keep our own copy of
 - **R6.1** APCRDA features shall be available whenever the copy has plots, unless `APCRDA_LOOKUP=false`.
 - **R6.2** With no copy, the site shall work normally and hide APCRDA features, as it does today when they are switched off.
 - **R6.3** `GET /api/apcrda/status` shall return whether the features are on, the copy date, the plot count, the tile URL template, the zoom range and the legend. It shall contain no APCRDA service URLs.
-- **R6.4** The Admin page shall show the copy date, plot count, the last sync's outcome, and how many pictures are stored and their size.
+- **R6.4** The Admin page shall show the copy date, plot count, the last sync's outcome, and how many pictures are stored and their size. *(22 Dec 2026: moved to the Admin page's System tab, with the last 10 runs; the Admin page shows a notice when there is no copy or the last run failed. `specs/2026-12-22-admin-system-page`, R2.1, R2.7, R2.10, R4.)*
 - **R6.5** The Admin "Refresh APCRDA data" action on a plot shall redraw that plot's pictures from the copy.
 - **R6.6** With APCRDA's service unreachable, every feature in R3–R5 shall keep working.
 
@@ -118,11 +118,11 @@ We want to stop depending on APCRDA's live service. We will keep our own copy of
 
 ### R9 Geospatial rules (see "Policy basis")
 
-- **R9.1** The copy shall be stored and processed only in India. That means the production database in an Indian region (Neon `aws-ap-south-1`, Mumbai) and the API that reads it and draws from it in an Indian region (Vercel `bom1`, Mumbai). *(Revised 17 Dec 2026 at the user's request: the sync no longer checks the database's region itself. The region is set when the database is created; see T22.)*
+- **R9.1** The copy shall be stored and processed only in India. That means the production database in an Indian region (Neon `aws-ap-south-1`, Mumbai) and the API that reads it and draws from it in an Indian region (Vercel `bom1`, Mumbai). *(Revised 17 Dec 2026 at the user's request: the sync no longer checks the database's region itself. The region is set when the database is created; see T22.)* *(Set aside by the user on 22 Dec 2026: `specs/2026-12-22-admin-system-page`, D5. The API runs in Vercel's default region, `iad1` (Washington); the database stays in Mumbai.)*
 - **R9.2** Pictures and tiles drawn from the copy shall be marked so shared caches do not store them (`Cache-Control: private`). Only the visitor's browser caches them. This may be relaxed only after a documented review (open question 3).
 - **R9.3** No attribute on DST's negative list of sensitive attributes shall be copied or drawn. Before the first production sync, the copied attributes (plot zones, plot numbers, roads, water bodies, burial grounds, allotted lands) shall be checked against the current list, and the result recorded in `tasks.md`.
 - **R9.4** The copy shall not be offered for bulk download or shared with any foreign entity. Visitors get single lookups (rate limited, R3.6) and drawn pictures only.
-- **R9.5** The copy shall not go to production until open question 1 is answered yes and R9.1 and R9.3 are done. Development and local use do not wait.
+- **R9.5** The copy shall not go to production until open question 1 is answered yes and R9.1 and R9.3 are done. Development and local use do not wait. *(Set aside by the user on 22 Dec 2026, with R9.1: `specs/2026-12-22-admin-system-page`, D5. Open question 1 and R9.3 were already done.)*
 
 ## Policy basis
 
@@ -161,7 +161,7 @@ This is what governs keeping and showing a copy of APCRDA's LPS data, from publi
 | # | Decision | Why |
 | --- | --- | --- |
 | D1 | The map overlay uses server-drawn picture tiles, not clickable shapes | No per-plot details for users. It also reuses the picture renderer and is light on phones. |
-| D2 | Refreshes run as a manual command | Simple and visible. A full refresh would not fit Vercel's function time limit. |
+| D2 | Refreshes run as a manual command | Simple and visible. A full refresh would not fit Vercel's function time limit. *22 Dec 2026:* with Fluid compute the limit is 300 seconds and a refresh takes about 80, so an admin can also start one from the Admin page's System tab; it runs after the response (`specs/2026-12-22-admin-system-page`, D2). |
 | D3 | Plots are coloured by zone with the LPS app's own legend, copied at each sync | Confirmed 15 Dec. Users see the same colours as on APCRDA's app, and the colours follow APCRDA if they change them. |
 | D4 | APCRDA features are on by default once a copy exists | Confirmed 15 Dec. `APCRDA_LOOKUP=false` still turns them off. |
 | D5 | The old `apcrda_cache` and `apcrda_snapshots` tables are dropped | They hold copies of APCRDA's live answers and pictures, which the local copy and our own drawings replace. |

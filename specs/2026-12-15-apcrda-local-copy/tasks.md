@@ -127,11 +127,11 @@ Work top to bottom. Each task lists the requirements it covers and how to tell i
 - [x] **T21 Negative-list check.** Get DST's current negative list of sensitive attributes. Its PDFs have moved, so check the [DST geospatial portal](https://geospatial.dst.gov.in/Guidelines.aspx). Compare it with the copied attributes and record the result here.
   *Covers R9.3.*
   *16 Dec 2026:* done by the business (confirmed by the user).
-- [ ] **T22 Hosting in India.** Find the current Neon region and Vercel function region. Move Neon to `aws-ap-south-1` if needed, and pin the API service to `bom1` in `vercel.json` (check the syntax in Vercel's docs).
+- [ ] ~~**T22 Hosting in India.** Find the current Neon region and Vercel function region. Move Neon to `aws-ap-south-1` if needed, and pin the API service to `bom1` in `vercel.json` (check the syntax in Vercel's docs).~~ **Set aside by the user on 22 Dec 2026** (`specs/2026-12-22-admin-system-page`, D5).
   *Covers R9.1. Done when:* a preview deploy's `x-vercel-id` shows `bom1`.
   *16 Dec 2026:* Neon is in Mumbai (done by the business, confirmed by the user). Still to do: pin the API to `bom1` and check a preview deploy.
   Vercel's docs (checked 16 Dec 2026): functions run in `iad1` (Washington, D.C.) unless set otherwise; `regions` in `vercel.json` overrides the Function Region in Project Settings; Hobby plans may pick any single region; static files are served from every region whatever the setting. In services mode, runtime keys such as `functions` belong inside a service, so check on the preview that a top-level `regions` applies to the API service.
-- [ ] **T23 Production sync and deploy.** Follow design section 15, production steps 3–5.
+- [ ] **T23 Production sync and deploy.** Follow design section 15, production steps 3–5. *22 Dec 2026: now done from the Admin page's System tab, `specs/2026-12-22-admin-system-page`, T9, which also covers the check of pictures and tiles below.*
   Also check on the preview deploy that pictures and tiles draw. Two parts are new to the Vercel bundle: resvg's native Linux binary, an optional dependency picked per platform, and the font file `api/assets/fonts/NotoSans-Regular.ttf`, which resvg reads by path. If the font is missing from the function, add it with the API service's `includeFiles` setting in `vercel.json` (check the syntax in Vercel's docs).
 - [x] **T24 Self-certification.** File or renew DST's annual self-certification for the business. *Owner: business (open question 4).*
   *16 Dec 2026:* done (confirmed by the user).
