@@ -955,3 +955,23 @@ test("deleting an account removes the person's data and needs their password", a
   const admin = (await call("POST", "/auth/login", { login: cfg.adminEmail, password: cfg.adminPassword })).body;
   assert.equal((await call("DELETE", "/auth/me", { password: cfg.adminPassword }, admin.token)).status, 403);
 });
+
+test("asking who is signed in does not count toward the sign-in limit; signing in does", async () => {
+  const limited = createApp(db, { ...cfg, rateLimit: true }, { mailer });
+  const ls = await new Promise<import("node:http").Server>((ok) => { const x = limited.listen(0, () => ok(x)); });
+  const lb = `http://127.0.0.1:${(ls.address() as any).port}/api`;
+  const browser = { "content-type": "application/json", "user-agent": "Mozilla/5.0 (Windows NT 10.0) Chrome/126 Safari/537.36" };
+  const signIn = (password: string) => fetch(`${lb}/auth/login`, { method: "POST", headers: browser, body: JSON.stringify({ login: cfg.adminEmail, password }) });
+  const me = (token: string) => fetch(`${lb}/auth/me`, { headers: { ...browser, authorization: `Bearer ${token}` } });
+  try {
+    const token = (await (await signIn(cfg.adminPassword!)).json()).token as string;
+    // More checks than the sign-in limit allows in its 15 minutes: every page load makes one.
+    for (let i = 0; i < 35; i++) assert.equal((await me(token)).status, 200, `check ${i + 1}`);
+    // The checks used none of it: 29 more sign-in attempts are allowed, then they are refused.
+    for (let i = 0; i < 29; i++) assert.equal((await signIn("wrong-password")).status, 401, `attempt ${i + 2}`);
+    assert.equal((await signIn("wrong-password")).status, 429);
+    assert.equal((await signIn(cfg.adminPassword!)).status, 429);
+    // With sign-ins refused, a signed-in person can still be recognised.
+    assert.equal((await me(token)).status, 200);
+  } finally { ls.close(); ls.closeAllConnections(); }
+});

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, getToken, setToken } from "./api";
+import { api, ApiError, getToken, setToken } from "./api";
 import type { AccountType, User } from "./types";
 
 interface Ctx {
@@ -20,9 +20,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!getToken()) { setReady(true); return; }
+    // Forget the sign-in only when the server says it is no longer valid (expired, or the account was deleted). A
+    // failed check (no connection, too many requests, a server error) keeps it, and the next page load tries again.
     api<User>("GET", "/auth/me")
       .then(setUser)
-      .catch(() => setToken(null))
+      .catch((e) => { if (e instanceof ApiError && e.status === 401) setToken(null); })
       .finally(() => setReady(true));
   }, []);
 
