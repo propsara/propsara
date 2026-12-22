@@ -29,9 +29,9 @@ Admin page: notices above the tabs ──"Open System"──▶ the System tab
 | --- | --- |
 | `api/migrations/<YYYYMMDD-HHMM>-lps-sync-runs.sql` | New (section 3). Start it with `npm run db:new -- lps-sync-runs`. |
 | `api/src/lpsSync.ts` | `startRun()`, `SyncBusy`, error kinds, `runId` option. The command line uses `startRun()` (section 4). |
-| `api/src/system.ts` | New: `apcrdaAdminRouter(db, cfg, background)` and `databaseAdminRouter(db)` (section 5). |
+| `api/src/database.ts` | New: `databaseAdminRouter(db)`, the migrations state, and the error middleware for a database behind the code (section 5). |
 | `api/src/app.ts` | Mount them at `/api/admin/apcrda` and `/api/admin/database`, before the admin router. `createApp`'s `deps` take an optional `background` and sync options, for tests. |
-| `api/src/apcrda.ts` | `apcrdaStats()` is removed; `GET /api/admin/apcrda` replaces it (sections 5 and 7). |
+| `api/src/apcrda.ts` | `apcrdaAdminRouter(db, cfg, deps)` and the run history (section 5). `apcrdaStats()` is removed; `GET /api/admin/apcrda` replaces it (section 7). |
 | `api/src/leads.ts` | `/admin/stats` goes back to the tab counts only (section 7). |
 | `api/src/schemaDescribe.ts`, `api/src/schema.ts` | `schema.ts` also lists the migration names (section 6). |
 | `api/src/config.ts` | `apcrdaGisRoot` from `APCRDA_GIS_ROOT`, which the command line reads directly today. |
@@ -86,9 +86,9 @@ Changes to `syncLps()`:
   - `force` stays the flag behind `--force`;
   - `main()` prints `SyncBusy` as "An update has been running since …" and exits 1.
 
-## 5. The API (`api/src/system.ts`)
+## 5. The API (`api/src/apcrda.ts`, `api/src/database.ts`)
 
-Resources, one per kind of thing, not one per screen (D8). Two routers, each starting with `requireAdmin` (R5.1):
+Resources, one per kind of thing, not one per screen (D8). Two routers, each starting with `requireAdmin` (R5.1), each in its resource's file (D9):
 - `apcrdaAdminRouter(db, cfg, deps)` at `/api/admin/apcrda`. `deps.background` defaults to `waitUntil`; tests also pass sync options for the fake APCRDA (`allowedHosts`, no pauses);
 - `databaseAdminRouter(db)` at `/api/admin/database`.
 
@@ -191,8 +191,9 @@ Admin
   - deploy step 5 becomes "After the first deploy, sign in as admin, open Admin → System, and press Update from APCRDA";
   - the "Kept in India" notes are removed (D5).
 - **`CLAUDE.md`:**
+  - code is organised by resource too: a resource's admin routes live in its file, and no file is named after a screen (D9);
   - the APCRDA paragraph's "Nothing at request time contacts APCRDA" becomes R6.1's sentence;
-  - mention `system.ts` in the routers table;
+  - the routers table: `apcrda.ts` also serves `/api/admin/apcrda`, and `database.ts` serves `/api/admin/database`;
   - remove the India rules: the cloud-session rule and "The data must stay in India" (D5).
 - **APCRDA spec:**
   - R6.4 points here;
@@ -200,7 +201,7 @@ Admin
   - the sync can now be started from the Admin page's System tab as well as the command.
 - **Specs index:** a row for this spec.
 
-## 10. Testing (`api/src/system.test.ts`, plus additions to `lpsSync.test.ts`)
+## 10. Testing (`api/src/apcrdaAdmin.test.ts`, `api/src/database.test.ts`, plus additions to `lpsSync.test.ts`)
 
 The tests use the fake ArcGIS server and the sample copy that the sync tests already use.
 

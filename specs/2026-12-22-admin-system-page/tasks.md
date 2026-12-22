@@ -12,10 +12,11 @@
 - [x] **T2 Runs.** `startRun()`, `SyncBusy`, error kinds and the `runId` option (section 4). The command line goes through `startRun()`.
   *Covers R2.3, R2.5, R2.8 (`smaller`), R2.9. Done when:* the run tests in section 10 pass, and the existing sync tests still do.
   *Done 22 Dec 2026:* four new sync tests; all 17 pass. The fake APCRDA moved from `lpsSync.test.ts` to `lpsTestArcgis.ts`, so the System tests can use it.
-- [x] **T3 System API.** `system.ts` with the two routers and five endpoints (section 5); `apcrdaGisRoot` in `config.ts`; `@vercel/functions`.
+- [x] **T3 System API.** The two routers and five endpoints (section 5); `apcrdaGisRoot` in `config.ts`; `@vercel/functions`.
   - Read the installed `@vercel/functions` source to confirm `waitUntil` does nothing, and throws nothing, outside Vercel. If it throws, catch it there.
   *Covers R2.2, R2.7, R2.11, R3, R5.1–R5.3. Done when:* the tests in section 10 pass.
   *Done 22 Dec 2026:* `@vercel/functions` 4.0.7: outside Vercel `waitUntil` calls `getContext().waitUntil?.(promise)` on an empty context, so it does nothing and throws nothing. `system.test.ts`: 8 tests pass. The API suite: 97 pass.
+  *Changed 22 Dec 2026, on review (D9):* the routers were first in `system.ts`. They moved to their resources' files: `apcrdaAdminRouter` and the run history to `apcrda.ts`, `databaseAdminRouter` and the migrations state to a new `database.ts`. `system.test.ts` became `apcrdaAdmin.test.ts` and `database.test.ts`; its admin-only test is split between them (99 tests).
 - [x] **T4 Admin stats.** `/admin/stats` back to the tab counts; `apcrdaStats()` removed (section 7).
   *Covers R4.3. Done when:* the stats tests pass.
   *Done 22 Dec 2026:* the APCRDA admin test now reads `GET /admin/apcrda` and the runs. Until T7, the Admin page in the browser still expects the old fields and fails to show.
@@ -42,7 +43,7 @@
 
 - [x] **T8 Documents.** README, `CLAUDE.md` and the APCRDA spec (section 9).
   *Covers R6, D5.*
-  - Done 22 Dec 2026. README: refreshing the copy and deploy step 5 point to Admin → System; the "Kept in India" rule and the Mumbai requirements are gone. `CLAUDE.md`: only the sync contacts APCRDA (the command or the System tab); `system.ts` in the routers table; how runs work under `lpsSync.ts`; the India rules removed. APCRDA spec: R1.1, R6.4 and D2 point here; R9.1, R9.5 and T22 set aside (D5); design section 15's production steps and T23 point to section 11 and T9 here.
+  - Done 22 Dec 2026. README: refreshing the copy and deploy step 5 point to Admin → System; the "Kept in India" rule and the Mumbai requirements are gone. `CLAUDE.md`: only the sync contacts APCRDA (the command or the System tab); the admin routers in the routers table (by resource since D9); how runs work under `lpsSync.ts`; the India rules removed. APCRDA spec: R1.1, R6.4 and D2 point here; R9.1, R9.5 and T22 set aside (D5); design section 15's production steps and T23 point to section 11 and T9 here.
 
 ## Phase 4: Production (needs the user)
 

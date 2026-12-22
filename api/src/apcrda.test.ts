@@ -316,7 +316,7 @@ test("R4.4 R6.4 R6.5 approval draws the pictures ahead of time; Admin redraws th
   const noCode = (await x.call("POST", "/plots", { ...plotBody, plotCode: "", title: "No code" }, admin)).body;
   assert.equal((await x.call("POST", `/admin/plots/${noCode.id}/apcrda-refresh`, undefined, admin)).status, 400);
 
-  // R6.4 moved to the System page (spec 2026-12-22-admin-system-page, R2.10).
+  // R6.4 moved to the Admin page's System tab (spec 2026-12-22-admin-system-page, R2.10).
   const sys = (await x.call("GET", "/admin/apcrda", undefined, admin)).body;
   assert.equal(sys.pictures.count, 3);
   assert.ok(sys.pictures.megabytes >= 0);

@@ -1,5 +1,5 @@
-// The endpoints behind the admin System page (spec 2026-12-22-admin-system-page). Updates run against a fake of
-// APCRDA's services (lpsTestArcgis.ts); nothing talks to APCRDA.
+// The APCRDA copy's admin endpoints, behind the Admin page's System tab (spec 2026-12-22-admin-system-page, R2). Updates
+// run against a fake of APCRDA's services (lpsTestArcgis.ts); nothing talks to APCRDA. The database's are in database.test.ts.
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
@@ -8,12 +8,13 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb, type Db } from "./db.js";
-import { MIGRATIONS_DIR, migrate, readMigrations } from "./migrations.js";
+import { MIGRATIONS_DIR, migrate } from "./migrations.js";
 import { createApp } from "./app.js";
 import { seed } from "./seed.js";
 import type { Config } from "./config.js";
 import { layers, resetFake, startFakeArcgis } from "./lpsTestArcgis.js";
-import { MISSING_MIGRATIONS, migrationsState, type RunView } from "./system.js";
+import type { RunView } from "./apcrda.js";
+import { MISSING_MIGRATIONS } from "./database.js";
 import { migrations as codeMigrations } from "./schema.js";
 
 let fake: ReturnType<typeof startFakeArcgis>;
@@ -64,11 +65,10 @@ after(async () => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
-test("R5.1 only admins can use the System endpoints, and no one else can start an update", async () => {
+test("R5.1 only admins can use the APCRDA admin endpoints, and no one else can start an update", async () => {
   const x = await startApp();
   const user = (await x.call("POST", "/auth/register", undefined, { name: "Uma", email: "uma@test.local", password: "password123", phone: "9876543210" })).body.token;
-  const endpoints: [string, string][] = [["GET", "/admin/apcrda"], ["GET", "/admin/apcrda/runs"], ["POST", "/admin/apcrda/runs"],
-    ["GET", "/admin/database/migrations"], ["GET", "/admin/database/schema-differences"]];
+  const endpoints: [string, string][] = [["GET", "/admin/apcrda"], ["GET", "/admin/apcrda/runs"], ["POST", "/admin/apcrda/runs"]];
   for (const [method, path] of endpoints) {
     assert.equal((await x.call(method, path)).status, 401, `${method} ${path} signed out`);
     assert.equal((await x.call(method, path, user)).status, 403, `${method} ${path} as a user`);
@@ -177,27 +177,6 @@ test("R2.7 the history is the newest runs first, 10 unless asked otherwise", asy
   assert.equal((await x.call("GET", "/admin/apcrda/runs?limit=51", x.admin)).status, 400);
 });
 
-test("R3.1 the database's migrations against this code's: up to date, missing, unknown, and before the first", async () => {
-  const x = await startApp();
-  const names: readonly string[] = codeMigrations;
-  assert.deepEqual(names, readMigrations(MIGRATIONS_DIR).map((m) => m.name), "schema.ts lists every migration file");
-  const up = (await x.call("GET", "/admin/database/migrations", x.admin)).body;
-  assert.equal(up.applied, names.length);
-  assert.equal(up.latest.name, names.at(-1));
-  assert.ok(!Number.isNaN(Date.parse(up.latest.appliedAt)));
-  assert.deepEqual([up.missing, up.unknown], [[], []]);
-
-  await x.d.query("DELETE FROM schema_migrations WHERE name = $1", [names.at(-1)]);
-  await x.d.query("INSERT INTO schema_migrations (name, checksum) VALUES ('20991231-2359-from-a-newer-version.sql', 'x')");
-  const behind = (await x.call("GET", "/admin/database/migrations", x.admin)).body;
-  assert.deepEqual(behind.missing, [names.at(-1)]);
-  assert.deepEqual(behind.unknown, ["20991231-2359-from-a-newer-version.sql"]);
-
-  const bare = await openDb(undefined, undefined);
-  dbs.push(bare);
-  assert.deepEqual(await migrationsState(bare), { applied: 0, latest: null, missing: [...names], unknown: [] });
-});
-
 test("R2.11 no update while migrations are missing; a database behind the code gets a plain answer, not a 500", async () => {
   const x = await startApp();
   await x.d.query("DELETE FROM schema_migrations WHERE name = $1", [codeMigrations.at(-1)]);
@@ -215,14 +194,4 @@ test("R2.11 no update while migrations are missing; a database behind the code g
   assert.deepEqual([r.status, r.body.error], [503, MISSING_MIGRATIONS]);
   assert.equal((await older.call("POST", "/admin/apcrda/runs", older.admin)).status, 409);
   assert.deepEqual((await older.call("GET", "/admin/database/migrations", older.admin)).body.missing, [codeMigrations.at(-1)]);
-});
-
-test("R3.2 R3.3 the tables are compared with schema.ts on request, and nothing is changed", async () => {
-  const x = await startApp();
-  const before = await count(x.d, "SELECT count(*)::int AS n FROM schema_migrations");
-  assert.deepEqual((await x.call("GET", "/admin/database/schema-differences", x.admin)).body, { differences: [] });
-  await x.d.query("ALTER TABLE plots ADD COLUMN made_by_hand int");
-  assert.deepEqual((await x.call("GET", "/admin/database/schema-differences", x.admin)).body,
-    { differences: ["column plots.made_by_hand: in the database, not in schema.ts"] });
-  assert.equal(await count(x.d, "SELECT count(*)::int AS n FROM schema_migrations"), before);
 });

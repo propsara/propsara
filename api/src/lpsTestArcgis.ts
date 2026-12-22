@@ -1,5 +1,5 @@
 /**
- * A fake of APCRDA's ArcGIS services for tests: the sync's (lpsSync.test.ts) and the System page's (system.test.ts).
+ * A fake of APCRDA's ArcGIS services for tests: the sync's (lpsSync.test.ts) and the admin update's (apcrdaAdmin.test.ts).
  * Tests change `layers` after resetFake() to make APCRDA misbehave, and read `requests` to see what was asked.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";

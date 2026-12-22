@@ -101,7 +101,8 @@
 | D5 | Hosting in India is set aside | The user, 22 Dec 2026. The sync runs wherever the API runs: Vercel `iad1` (Washington) today. |
 | D6 | The Database section takes the code's migrations from `schema.ts`, which `npm run db:schema` writes | The function bundle has no `api/migrations` folder. `schema.ts` is already generated from it, and a test fails when it is out of date. |
 | D7 | The table comparison runs only on request | About 40 queries from Washington to the database in Mumbai take several seconds. |
-| D8 | Endpoints are resources, one per kind of thing, not one per screen. Starting an update creates a run (`POST /api/admin/apcrda/runs`). | The user, 22 Dec 2026, now the rule in `CLAUDE.md`. The sections are independent and more are coming; polling asks only for the runs; the Admin page's notices read the same endpoints as the System page. |
+| D8 | Endpoints are resources, one per kind of thing, not one per screen. Starting an update creates a run (`POST /api/admin/apcrda/runs`). | The user, 22 Dec 2026, now the rule in `CLAUDE.md`. The sections are independent and more are coming; polling asks only for the runs; the Admin page's notices read the same endpoints as the System tab. |
+| D9 | The code is organised by resource too: the APCRDA admin router in `apcrda.ts`, the database's in a new `database.ts`, and their tests to match. No `system.ts`. | The user, 22 Dec 2026, on review: the first build put both routers in `system.ts`, a file named after the screen. Now also a note in `CLAUDE.md`. `alerts.ts` already did this with `alertsAdminRouter`. |
 
 ## Open questions
 

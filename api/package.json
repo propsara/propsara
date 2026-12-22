@@ -9,7 +9,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/api.test.ts src/apcrda.test.ts src/filters.test.ts src/lpsSync.test.ts src/lpsRender.test.ts src/migrations.test.ts src/schemaDescribe.test.ts src/system.test.ts",
+    "test": "tsx --test src/api.test.ts src/apcrda.test.ts src/filters.test.ts src/lpsSync.test.ts src/lpsRender.test.ts src/migrations.test.ts src/schemaDescribe.test.ts src/apcrdaAdmin.test.ts src/database.test.ts",
     "lps:sync": "tsx src/lpsSync.ts",
     "db:migrate": "tsx src/migrations.ts migrate",
     "db:new": "tsx src/migrations.ts new",

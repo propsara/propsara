@@ -1,15 +1,19 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
+import { waitUntil } from "@vercel/functions";
 import { z } from "zod";
 import type { Db } from "./db.js";
 import type { Config } from "./config.js";
-import { HttpError } from "./http.js";
+import { MISSING_MIGRATIONS, behindIsUnavailable, migrationsState } from "./database.js";
+import { HttpError, requireAdmin } from "./http.js";
+import { DEFAULT_ROOT, STALE_MINUTES, SyncBusy, SyncError, checkRoot, startRun, syncLps, type SyncOptions } from "./lpsSync.js";
 import { currentCopy, fromMerc, toMerc, type Copy } from "./lpsStore.js";
 import { blankTile, cssColor, drawsNothing, fillPattern, legendMatcher, renderFrame, RENDER_VERSION, type Bbox } from "./lpsRender.js";
 
 /**
  * LPS plot details, pictures and map tiles, all from PropSara's own copy of APCRDA's layers (spec 2026-12-15-apcrda-local-copy).
- * The copy is made by `npm run lps:sync`; nothing here contacts APCRDA (R3.1, R6.6).
+ * The copy is made by the sync (`lpsSync.ts`), started by `npm run lps:sync` or by an admin (`apcrdaAdminRouter`, at the
+ * end). Visitors' requests never contact APCRDA (R3.1, R6.6).
  *
  * The copy holds no personal data: the sync never requests it (R2).
  */
@@ -463,5 +467,94 @@ export function apcrdaRouter(db: Db, cfg: Config) {
     res.json(await loadPlot(db, normalizeCode(String(req.params.code))));
   });
 
+  return r;
+}
+
+// ---------- for admins: the copy and its update runs (spec 2026-12-22-admin-system-page, R2) ----------
+//
+//   GET  /api/admin/apcrda                 the copy and its stored pictures
+//   GET  /api/admin/apcrda/runs?limit=10   sync runs, newest first
+//   POST /api/admin/apcrda/runs            start a sync; it carries on after the response
+
+/** Keeps work going after the response. On Vercel that is waitUntil; elsewhere the promise just runs (D2). */
+export type Background = (work: Promise<unknown>) => void;
+const onVercel: Background = (work) => { waitUntil(work); };
+
+/** Only tests change these: a fake APCRDA on localhost, no pauses. */
+export type SyncTestOptions = Pick<SyncOptions, "allowedHosts" | "delayMs" | "retryBaseMs">;
+
+export type RunOutcome = "updated" | "failed" | "stopped" | "running";
+export interface RunView {
+  id: number; startedAt: string; finishedAt: string | null; seconds: number | null; outcome: RunOutcome;
+  plots: number | null; startedFrom: string; startedBy: string | null; error: string | null;
+}
+
+export async function listRuns(db: Db, limit: number): Promise<RunView[]> {
+  const rows = (await db.query<{
+    id: number; started_at: Date; finished_at: Date | null; ok: boolean; error: string | null; error_kind: string | null;
+    started_from: string; plots: string | null; started_by: string | null; stale: boolean;
+  }>(
+    `SELECT s.id, s.started_at, s.finished_at, s.ok, s.error, s.error_kind, s.started_from, s.counts->>'plots' AS plots,
+            u.name AS started_by, (s.finished_at IS NULL AND s.started_at < now() - make_interval(mins => $1::int)) AS stale
+     FROM lps_sync s LEFT JOIN users u ON u.id = s.started_by
+     ORDER BY s.id DESC LIMIT $2`, [STALE_MINUTES, limit])).rows;
+  return rows.map((r) => {
+    const outcome: RunOutcome = r.ok ? "updated"
+      : !r.finished_at ? (r.stale ? "stopped" : "running") // R2.5: long unfinished means the function running it is gone
+        : r.error_kind === "stopped" ? "stopped" : "failed";
+    const started = new Date(r.started_at);
+    return {
+      id: r.id,
+      startedAt: started.toISOString(),
+      finishedAt: r.finished_at ? new Date(r.finished_at).toISOString() : null,
+      seconds: r.finished_at ? Math.round((new Date(r.finished_at).getTime() - started.getTime()) / 1000) : null,
+      outcome,
+      plots: r.ok && r.plots != null ? Number(r.plots) : null,
+      startedFrom: r.started_from,
+      startedBy: r.started_by,
+      error: outcome === "stopped" && !r.finished_at ? "Stopped before it finished." : r.error,
+    };
+  });
+}
+
+export function apcrdaAdminRouter(db: Db, cfg: Config, deps: { background?: Background; sync?: SyncTestOptions } = {}) {
+  const background = deps.background ?? onVercel;
+  const r = Router();
+  r.use(requireAdmin);
+
+  r.get("/", async (_req, res) => {
+    const copy = await currentCopy(db); // not the copy cache: a finished run shows at once on any instance
+    const pics = (await db.query<{ n: number; b: number }>(
+      "SELECT count(*)::int AS n, coalesce(sum(octet_length(png)), 0)::float8 AS b FROM lps_pictures")).rows[0];
+    res.json({
+      copy: copy ? { copiedAt: copy.finishedAt, plots: copy.counts.plots, codes: copy.counts.codes } : null,
+      pictures: { count: pics.n, megabytes: Math.round((pics.b / 1e6) * 10) / 10 }, // R2.10
+    });
+  });
+
+  const runsQuery = z.object({ limit: z.coerce.number().int().min(1).max(50).default(10) });
+  r.get("/runs", async (req, res) => {
+    const { limit } = runsQuery.parse(req.query);
+    res.json(await listRuns(db, limit));
+  });
+
+  // Starting an update creates a run (D8). It answers at once; the sync carries on after the response (R2.2, D2).
+  r.post("/runs", async (req, res) => {
+    if ((await migrationsState(db)).missing.length) throw new HttpError(409, MISSING_MIGRATIONS); // R2.11
+    let root: string;
+    try { root = checkRoot(cfg.apcrdaGisRoot ?? DEFAULT_ROOT, deps.sync?.allowedHosts); } // before the run is recorded, so a bad setting leaves no run behind
+    catch (e) { throw new HttpError(500, (e as Error).message); }
+    let runId: number;
+    try { runId = await startRun(db, { source: root, startedFrom: "admin", startedBy: req.user!.id }); }
+    catch (e) { if (e instanceof SyncBusy) throw new HttpError(409, e.message); throw e; } // R2.3
+    const tag = `[APCRDA sync ${runId}]`;
+    background(
+      syncLps(db, { ...deps.sync, root, runId, log: (line) => console.log(`${tag} ${line}`) })
+        .catch((e) => console.error(tag, e instanceof SyncError ? e.message : e)) // recorded in the run row by syncLps
+        .finally(() => forgetCopy(db)));
+    res.status(202).json({ id: runId });
+  });
+
+  r.use(behindIsUnavailable);
   return r;
 }

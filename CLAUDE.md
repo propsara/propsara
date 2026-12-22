@@ -107,6 +107,7 @@ The `test` script lists test files explicitly: add a new `*.test.ts` to it in `a
 - **Auth:** the JWT parser only reads a Bearer token if one is sent. Each route enforces access itself with `requireAuth`, `requireAdmin` or `requireVerified` from `http.ts`.
 - **Errors:** throw `HttpError(status, message)`. Zod parse errors become 400 in `errorHandler`.
 - **Endpoints are resources, not screens.** Each endpoint returns one kind of thing (`/api/admin/apcrda/runs`, `/api/admin/database/migrations`), and a page combines the ones it needs. Start an action by creating a resource (`POST /api/admin/apcrda/runs`), not with an endpoint named after the action. Don't shape a response around one page's layout. `/api/admin/stats` (the Admin page's tab counts) is an older exception, not a model.
+- **Code is organised by resource too.** A resource's routes, its admin routes included, live in that resource's file (`alertsAdminRouter` in `alerts.ts`, `apcrdaAdminRouter` in `apcrda.ts`), and its tests follow it. Don't name a file after a screen: the Admin page's System tab is served by `apcrda.ts` and `database.ts`, not a `system.ts`.
 - **`botGuard` rejects curl and other non-browser user agents** when rate limiting is on. Send a browser `User-Agent` when calling the local API by hand.
 - **Routers:**
 
@@ -118,8 +119,8 @@ The `test` script lists test files explicitly: add a new `*.test.ts` to it in `a
 | `auth.ts` | accounts, email verification |
 | `push.ts` | web push |
 | `whatsapp.ts` | WhatsApp phone verification webhook |
-| `apcrda.ts` | APCRDA lookups, pictures, tiles |
-| `system.ts` | the Admin page's System tab: `/api/admin/apcrda` (the copy and its update runs) and `/api/admin/database` (migrations, table differences) |
+| `apcrda.ts` | APCRDA lookups, pictures, tiles, and the admin router at `/api/admin/apcrda` (the copy and its update runs) |
+| `database.ts` | the admin router at `/api/admin/database`: migrations applied or missing, table differences |
 
 - **Shared logic:** `filters.ts` (search filter parsing and SQL), `pricing.ts` (price check against the village median, price history).
 - **Settings:** all environment settings are read in `config.ts`; `api/.env.example` lists them. Production refuses to start without `DATABASE_URL` or `JWT_SECRET`; in development a missing `JWT_SECRET` gets a random one, so sign-ins reset on restart.
