@@ -29,8 +29,11 @@ export function createApp(db: Db, cfg: Config, deps: { mailer?: Mailer } = {}) {
 
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
 
+  // Slows password guessing, sign-up spam and floods of codes and emails. Asking who is signed in (GET /me) needs a
+  // valid sign-in already, and the site asks on every page load, so only the general limit applies to it.
   const authLimiter = cfg.rateLimit
-    ? rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false })
+    ? rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false,
+      skip: (req) => req.method === "GET" && req.path === "/me" })
     : (_q: any, _s: any, n: () => void) => n();
   const mailer = deps.mailer ?? createMailer(cfg);
   app.use("/api/auth", authLimiter, authRouter(db, cfg, mailer));
