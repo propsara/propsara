@@ -102,11 +102,11 @@ The runner gets its database from `openDb`, with the same `DATABASE_URL` as the 
 
 ## 5. Vercel
 
-**Hook.** Vercel runs a `vercel-build` script from the `package.json` nearest the function as a custom build step (Vercel docs, "Advanced Node.js configuration", checked 17 Dec). For us that is `api/package.json`.
-- T6 confirms on a preview that it runs for the `api` service in services mode, that `tsx` (a devDependency) is installed at build time, and that the API is still bundled and served afterwards.
-- If not, the fallback is `"buildCommand": "npm run vercel-build"` on the `api` service in `vercel.json`. Vercel's services docs say build settings belong inside the service.
+**Hook.** The `api` service in `vercel.json` sets `"buildCommand": "npm run vercel-build"`, which runs the `vercel-build` script in `api/package.json`. Vercel's services docs say build settings belong inside the service.
+- *Changed 22 Dec 2026.* The first plan relied on Vercel running a `vercel-build` script by itself (Vercel docs, "Advanced Node.js configuration", checked 17 Dec). The first production deploy (merge of pull request #1) showed it does not for an Express service in services mode: the new code went live, but `/api/apcrda/status` failed because `lps_sync` did not exist. The build log was not available, so this is inferred from the live site (see T6).
+- T6 confirms that `tsx` (a devDependency) is installed at build time, and that the API is still bundled and served afterwards.
 
-Vercel's Node builder runs the first of `vercel-build`, `now-build` and `build` found in `package.json` before it bundles the function, and a failing script aborts the build (Vercel source, `packages/node/ENCODED_BEHAVIOR.md`, checked 17 Dec). T6 confirms this for an Express service in services mode.
+A failing build command aborts the build, so a failed migration leaves the previous deployment live.
 
 `deploy` is the exported function `deploy({ env, log, open, dir })` in `migrations.ts`, so tests can run it on an embedded database.
 
@@ -253,7 +253,7 @@ Two runs at once (R2.3) can't be tested on the embedded database, which is a sin
 
 ## 10. Risks
 
-- **`vercel-build` does not run for a service in services mode.** T6 checks; the fallback is `buildCommand` on the service (section 5).
+- **`vercel-build` does not run for a service in services mode.** It did not on the first production deploy; the service's `buildCommand` now runs it (section 5).
 - **Promoting a preview to production** may reuse the preview's build, which applied no migrations. Mitigation: production deploys only from main, which `CLAUDE.md` says. To confirm in T6 whether Vercel rebuilds on promotion.
 - **A slow migration holds locks** on live tables during the build. A run waits at most 10 seconds for a table (R2.7), so a busy table fails the build rather than stalling the site, and the deploy is tried again. Once it has a lock, it keeps it until commit, so keep migrations small. Adding a column with a default is instant in Postgres 11 and later; large backfills go in batches over several releases.
 - **Pooler.** Neon's pooler sets no time limit on a running transaction; a run waiting for the lock waits inside Postgres, not in the pooler's queue. A plain `SET` in a migration would stay on a pooled connection the app reuses, so the runner refuses it (R1.4).
