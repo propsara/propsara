@@ -25,6 +25,8 @@ export interface Config {
   seedSamples: boolean;
   /** LPS plot lookups, pictures and map tiles from our copy of APCRDA's layers (spec 2026-12-15-apcrda-local-copy). On unless APCRDA_LOOKUP=false; needs a copy. */
   apcrdaLookup: boolean;
+  /** APCRDA's ArcGIS services root for the sync. Unset means the sync's default (spec 2026-12-22-admin-system-page). */
+  apcrdaGisRoot?: string;
   production: boolean;
   /** Public address of the website, used in links inside emails. */
   appUrl?: string;
@@ -59,6 +61,7 @@ export function loadConfig(): Config {
     rateLimit: true,
     // Sample listings are for local development; opt in explicitly in production.
     apcrdaLookup: process.env.APCRDA_LOOKUP !== "false",
+    apcrdaGisRoot: process.env.APCRDA_GIS_ROOT || undefined,
     production: prod,
     appUrl: (process.env.APP_URL || (prod ? "" : "http://localhost:5173")).replace(/\/$/, "") || undefined,
     mailFrom: process.env.MAIL_FROM || undefined,

@@ -1,104 +1,24 @@
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { openDb, type Db } from "./db.js";
 import { migrate } from "./migrations.js";
 import { currentCopy } from "./lpsStore.js";
-import { LAYERS, SyncError, syncLps, type SyncOptions } from "./lpsSync.js";
+import { PERSONAL, layers, meta, plot, requests, resetFake, square, startFakeArcgis } from "./lpsTestArcgis.js";
+import { LAYERS, SyncBusy, SyncError, startRun, syncLps, type SyncOptions } from "./lpsSync.js";
 
-// A fake of APCRDA's ArcGIS services. Like the real one, it returns whatever fields are asked for,
-// including the personal ones, so the tests can prove the sync never asks for them.
-const PERSONAL = { farmer_n: "MUST NOT LEAK", aadhar_no: "123412341234", bb_mob_num: "9999999999", bb_address: "SECRET ADDRESS", regcode: "SECRET-REG" };
-const PLOT_FIELDS = [...LAYERS.plots.fields, ...Object.keys(PERSONAL), "lu_desc"];
-
-interface FakeLayer {
-  meta: Record<string, unknown>;
-  features: { attributes: Record<string, unknown>; geometry?: unknown }[];
-  count?: number;
-  failOnce?: Set<number>;
-  failAlways?: Set<number>;
-}
-let layers: Record<string, FakeLayer>;
-let requests: { path: string; params: URLSearchParams }[];
-
-const square = (lng: number, lat: number, d = 0.0002) => ({ rings: [[[lng, lat], [lng + d, lat], [lng + d, lat + d], [lng, lat + d], [lng, lat]]] });
-function plot(i: number, extra: Record<string, unknown> = {}) {
-  return {
-    attributes: {
-      objectid: i, plot_code: `13-535-2974-${i}-C18`, plot_code_: `${i}-535-2974-C18`, plot_no: i, plot_categ: "C18",
-      symbology: i % 2 ? "C2- General commercial zone" : "R3-Medium to high density zone", alloted_ex: 200, polylength: 60, polywidth: 30,
-      lpsvillage: "Thullur", township: 13, sector: 119, colony: 535, block: i <= 5 ? 2974 : 2975,
-      regcode_n: "17.0 mtr Road", regcode_e: " ", regcode_s: "13-119-535-2974-2-C18", regcode_w: null, lu_desc: "x", ...PERSONAL, ...extra,
-    },
-    geometry: square(80.45 + i * 0.0003, 16.50),
-  };
-}
-const meta = (name: string, fields: string[], extra: Record<string, unknown> = {}) => ({
-  name, geometryType: name === "ROADS_R1" ? "esriGeometryPolyline" : "esriGeometryPolygon", maxRecordCount: 1000, fields: fields.map((f) => ({ name: f })), advancedQueryCapabilities: { supportsPagination: true }, ...extra,
-});
-const LEGEND = {
-  drawingInfo: {
-    renderer: {
-      type: "uniqueValue", field1: "symbology",
-      uniqueValueInfos: [
-        { value: "C2- General commercial zone", label: "C2- General commercial zone", symbol: { color: [78, 198, 241, 255], style: "esriSFSSolid", outline: { color: [0, 0, 0, 255], width: 0.4 } } },
-        { value: "R3-Medium to high density zone", label: "R3-Medium to high density zone", symbol: { color: [255, 216, 104, 255], style: "esriSFSSolid", outline: { color: [0, 0, 0, 255], width: 0.4 } } },
-        { value: "R1-Village planning zone", label: "R1-Village planning zone", symbol: { color: [0, 0, 0, 255], style: "esriSFSBackwardDiagonal", outline: { color: [0, 0, 0, 255], width: 0.01 } } },
-      ],
-    },
-  },
-};
-function resetFake(plotCount = 7) {
-  layers = {
-    "ONLINEGISMAP/MapServer/6": { meta: meta("LPS Village", PLOT_FIELDS, { maxRecordCount: 3, ...structuredClone(LEGEND) }), features: Array.from({ length: plotCount }, (_, i) => plot(i + 1)) },
-    "ONLINEGISMAP/MapServer/1": { meta: meta("ROADS_R1", ["objectid", "id", "department"]), features: [{ attributes: { objectid: 1, department: "R&B" }, geometry: { paths: [[[80.45, 16.499], [80.46, 16.499]]] } }] },
-    "ONLINEGISMAP/MapServer/2": { meta: meta("BURIALGROUNDS_R1", ["objectid", "village", "descr", "survey_no"]), features: [{ attributes: { objectid: 1, village: "Thullur", descr: "Burial ground" }, geometry: square(80.452, 16.505, 0.001) }] },
-    "ONLINEGISMAP/MapServer/3": { meta: meta("WATERBODY_R1", ["objectid", "village", "remarks"]), features: [{ attributes: { objectid: 1, village: "Thullur", remarks: "Tank" }, geometry: square(80.46, 16.51, 0.001) }] },
-    "BBAS_GISMAP/MapServer/0": { meta: meta("Allocated Lands", ["objectid", "label", "type"]), features: [] },
-  };
-  requests = [];
-}
-
-let fake: Server, root: string;
+let fake: ReturnType<typeof startFakeArcgis>, root: string;
 const dbs: Db[] = [];
 const fresh = async () => { const db = await openDb(undefined, undefined); dbs.push(db); await migrate(db); return db; };
 const run = (db: Db, extra: SyncOptions = {}) => syncLps(db, { root, allowedHosts: ["localhost"], delayMs: 0, retryBaseMs: 1, ...extra });
 const count = async (db: Db, table: string) => (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n;
 
-before(async () => {
-  fake = createServer((req, res) => {
-    const u = new URL(req.url!, "http://x");
-    const path = u.pathname.replace(/^\/svc\/APCRDAGIS\//, "");
-    requests.push({ path, params: u.searchParams });
-    res.setHeader("content-type", "application/json");
-    const send = (body: unknown) => res.end(JSON.stringify(body));
-    const svc = /^(\w+\/MapServer)$/.exec(path);
-    if (svc) {
-      return send({ layers: Object.keys(layers).filter((k) => k.startsWith(svc[1] + "/")).map((k) => ({ id: Number(k.split("/").pop()), name: (layers[k].meta as { name: string }).name })) });
-    }
-    const m = /^(\w+\/MapServer\/\d+)(\/query)?$/.exec(path);
-    const layer = m && layers[m[1]];
-    if (!layer) return send({ error: { code: 400, message: "Layer not found" } });
-    if (!m[2]) return send(layer.meta);
-    const q = u.searchParams;
-    if (q.get("returnCountOnly") === "true") return send({ count: layer.count ?? layer.features.length });
-    // Like APCRDA's server on 16 Dec 2026: a data query on an empty layer fails, though counting it works.
-    if (!layer.features.length) return send({ error: { code: 400, message: "Failed to execute query.", details: [] } });
-    const offset = Number(q.get("resultOffset") ?? 0), size = Number(q.get("resultRecordCount") ?? 1000);
-    if (layer.failAlways?.has(offset)) { res.statusCode = 500; return res.end("{}"); }
-    if (layer.failOnce?.delete(offset)) { res.statusCode = 500; return res.end("{}"); }
-    const wanted = (q.get("outFields") ?? "").split(",");
-    const slice = layer.features.slice(offset, offset + size).map((f) => ({
-      attributes: Object.fromEntries(Object.entries(f.attributes).filter(([k]) => wanted.includes(k))), geometry: f.geometry,
-    }));
-    send({ features: slice, exceededTransferLimit: offset + size < layer.features.length });
-  }).listen(0);
-  root = `http://localhost:${(fake.address() as AddressInfo).port}/svc/APCRDAGIS`;
+before(() => {
+  fake = startFakeArcgis();
+  root = fake.root;
 });
 beforeEach(() => resetFake());
 after(async () => {
-  fake.closeAllConnections?.(); fake.close();
+  fake.close();
   for (const db of dbs) await db.close();
 });
 
@@ -292,3 +212,83 @@ test("R2.2 only APCRDA's host is read", async () => {
   assert.equal(requests.length, 0);
 });
 
+
+// ---------- runs (spec 2026-12-22-admin-system-page) ----------
+
+const lastRun = async (db: Db) => (await db.query("SELECT * FROM lps_sync ORDER BY id DESC LIMIT 1")).rows[0];
+
+test("System R2.8 R2.9 D4 each failure is recorded with why it failed, and the copy stays", async () => {
+  const db = await fresh();
+  resetFake(10);
+  await run(db);
+  const kept = (await currentCopy(db))?.id;
+  assert.equal((await lastRun(db)).error_kind, null, "a run that worked has no error kind");
+
+  layers["ONLINEGISMAP/MapServer/6"].meta.name = "LPS_NEW";
+  await assert.rejects(run(db), SyncError);
+  assert.equal((await lastRun(db)).error_kind, "layers");
+
+  resetFake(10);
+  layers["ONLINEGISMAP/MapServer/6"].count = 20;
+  await assert.rejects(run(db), /only 10 of the 20/);
+  assert.equal((await lastRun(db)).error_kind, "incomplete");
+
+  resetFake(5);
+  await assert.rejects(run(db), /much fewer than the 10/);
+  assert.equal((await lastRun(db)).error_kind, "smaller", "only the size check failed, so it could later be accepted on purpose");
+
+  resetFake(5);
+  layers["ONLINEGISMAP/MapServer/6"].count = 20;
+  await assert.rejects(run(db), /only 5 of the 20[\s\S]*much fewer than the 10/);
+  assert.equal((await lastRun(db)).error_kind, "incomplete", "smaller and short is not only smaller");
+
+  resetFake(10);
+  layers["ONLINEGISMAP/MapServer/6"].failAlways = new Set([0]);
+  await assert.rejects(run(db), /Could not read/);
+  assert.equal((await lastRun(db)).error_kind, "unreachable");
+
+  assert.equal((await currentCopy(db))?.id, kept, "R2.9 the copy in force is unchanged");
+  assert.equal(await count(db, "lps_plots"), 10);
+});
+
+test("System R2.6 a run records how it was started; a run started by startRun() is used, not repeated", async () => {
+  const db = await fresh();
+  await run(db);
+  const cli = await lastRun(db);
+  assert.equal(cli.started_from, "command");
+  assert.equal(cli.started_by, null);
+
+  const admin = (await db.query<{ id: number }>("INSERT INTO users (email, name, password_hash, role) VALUES ('a@x.in', 'Admin', 'x', 'admin') RETURNING id")).rows[0].id;
+  const runId = await startRun(db, { source: root, startedFrom: "admin", startedBy: admin });
+  const report = await run(db, { runId });
+  assert.equal(report.version, runId);
+  const rows = (await db.query("SELECT id, ok, started_from, started_by FROM lps_sync ORDER BY id")).rows;
+  assert.equal(rows.length, 2, "no second row for the same run");
+  assert.deepEqual(rows[1], { id: runId, ok: true, started_from: "admin", started_by: admin });
+});
+
+test("System R2.3 one run at a time: the command line is refused while another run is going", async () => {
+  const db = await fresh();
+  await startRun(db, { source: root, startedFrom: "admin" });
+  await assert.rejects(run(db), (e: Error) => e instanceof SyncBusy && /^An update has been running since \d{1,2}:\d{2}\s?(am|pm)\.$/i.test(e.message));
+  await assert.rejects(startRun(db, { source: root, startedFrom: "admin" }), SyncBusy);
+  assert.equal(await count(db, "lps_sync"), 1, "a refused start records nothing");
+  assert.equal(requests.length, 0, "and asks APCRDA nothing");
+});
+
+test("System R2.5 a run unfinished after 10 minutes is marked stopped by the next start, which goes ahead", async () => {
+  const db = await fresh();
+  const old = await startRun(db, { source: root, startedFrom: "admin" });
+  await db.query("UPDATE lps_sync SET started_at = now() - interval '11 minutes' WHERE id = $1", [old]);
+  await run(db);
+  const stopped = (await db.query("SELECT ok, error, error_kind, finished_at FROM lps_sync WHERE id = $1", [old])).rows[0];
+  assert.equal(stopped.ok, false);
+  assert.equal(stopped.error, "Stopped before it finished.");
+  assert.equal(stopped.error_kind, "stopped");
+  assert.ok(stopped.finished_at);
+  assert.ok((await lastRun(db)).ok, "the new run went ahead");
+
+  const recent = await startRun(db, { source: root, startedFrom: "admin" });
+  await db.query("UPDATE lps_sync SET started_at = now() - interval '9 minutes' WHERE id = $1", [recent]);
+  await assert.rejects(run(db), SyncBusy, "9 minutes is still running");
+});

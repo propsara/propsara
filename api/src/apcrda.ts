@@ -349,22 +349,6 @@ export async function refreshApcrda(db: Db, cfg: Config, rawCode: string): Promi
 }
 
 /** For the Admin page (R6.4). */
-export async function apcrdaStats(db: Db) {
-  const { copy } = await copyState(db);
-  const pics = (await db.query<{ n: number; b: number }>("SELECT count(*)::int AS n, coalesce(sum(octet_length(png)), 0)::float8 AS b FROM lps_pictures")).rows[0];
-  const last = (await db.query("SELECT ok, finished_at, error FROM lps_sync ORDER BY id DESC LIMIT 1")).rows[0];
-  return {
-    apcrdaPictures: pics.n,
-    apcrdaMegabytes: Math.round((pics.b / 1e6) * 10) / 10,
-    apcrdaCopy: {
-      copiedAt: copy?.finishedAt ?? null,
-      plots: copy?.counts.plots ?? 0,
-      codes: copy?.counts.codes ?? 0,
-      lastSync: last ? { ok: last.ok, finishedAt: last.finished_at ? new Date(last.finished_at).toISOString() : null, error: last.error } : null,
-    },
-  };
-}
-
 // ---------- map tiles (R5) ----------
 const WORLD = 20037508.342789244;
 

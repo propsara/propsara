@@ -7,7 +7,7 @@ import { HttpError, parseId, requireAdmin, requireAuth } from "./http.js";
 import { COLS, DOC_KEYS, cleanDocs, posters, toPlot } from "./plots.js";
 import { queueAlerts, queuePriceDropAlerts } from "./alerts.js";
 import { notifyUser } from "./push.js";
-import { apcrdaEnabled, apcrdaStats, refreshApcrda, warmApcrda } from "./apcrda.js";
+import { apcrdaEnabled, refreshApcrda, warmApcrda } from "./apcrda.js";
 import { leadMail, type Mailer } from "./mail.js";
 
 const phone = z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/, "Enter a valid phone number").refine((s) => s.replace(/\D/g, "").length >= 10, "Enter a valid phone number");
@@ -111,7 +111,6 @@ export function adminRouter(db: Db, cfg: Config) {
       enquiries: await c("SELECT count(*)::int AS n FROM enquiries"),
       requirements: await c("SELECT count(*)::int AS n FROM buyer_requirements"),
       alerts: await c("SELECT count(*)::int AS n FROM search_alerts WHERE sent_at IS NULL"),
-      ...(await apcrdaStats(db)),
     });
   });
 

@@ -106,6 +106,7 @@ The `test` script lists test files explicitly: add a new `*.test.ts` to it in `a
   7. the routers.
 - **Auth:** the JWT parser only reads a Bearer token if one is sent. Each route enforces access itself with `requireAuth`, `requireAdmin` or `requireVerified` from `http.ts`.
 - **Errors:** throw `HttpError(status, message)`. Zod parse errors become 400 in `errorHandler`.
+- **Endpoints are resources, not screens.** Each endpoint returns one kind of thing (`/api/admin/apcrda/runs`, `/api/admin/database/migrations`), and a page combines the ones it needs. Start an action by creating a resource (`POST /api/admin/apcrda/runs`), not with an endpoint named after the action. Don't shape a response around one page's layout. `/api/admin/stats` (the Admin page's tab counts) is an older exception, not a model.
 - **`botGuard` rejects curl and other non-browser user agents** when rate limiting is on. Send a browser `User-Agent` when calling the local API by hand.
 - **Routers:**
 

@@ -9,7 +9,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/api.test.ts src/apcrda.test.ts src/filters.test.ts src/lpsSync.test.ts src/lpsRender.test.ts src/migrations.test.ts src/schemaDescribe.test.ts",
+    "test": "tsx --test src/api.test.ts src/apcrda.test.ts src/filters.test.ts src/lpsSync.test.ts src/lpsRender.test.ts src/migrations.test.ts src/schemaDescribe.test.ts src/system.test.ts",
     "lps:sync": "tsx src/lpsSync.ts",
     "db:migrate": "tsx src/migrations.ts migrate",
     "db:new": "tsx src/migrations.ts new",
@@ -19,6 +19,7 @@
   "dependencies": {
     "@electric-sql/pglite": "^0.6.0",
     "@resvg/resvg-js": "^2.6.2",
+    "@vercel/functions": "^4.0.7",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",

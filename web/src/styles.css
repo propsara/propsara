@@ -659,3 +659,28 @@ table.plots-admin td{vertical-align:top}
 .legal p,.legal li{line-height:1.65}
 .legal ul,.legal ol{padding-left:22px;display:grid;gap:6px}
 .fine a{color:inherit;text-decoration:underline}
+
+/* The Admin page's System tab (spec 2026-12-22-admin-system-page): the Account page's settings rows, one per upkeep job. */
+.sys-notices{display:grid;gap:8px;margin-bottom:16px}
+.sys-notices .link{font-weight:700;text-decoration:underline;color:inherit;padding:0}
+.sys .srow-body{max-width:none}
+.sys-lead{font-weight:600}
+.sys-running{color:var(--brand-2);font-weight:600}
+.sys-action{display:flex;gap:10px;flex-wrap:wrap}
+.sys .alert ul{margin:6px 0 0;padding-left:20px}
+.sys-h3{font-size:.95rem;margin:8px 0 6px}
+.runs{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.runs li{display:grid;grid-template-columns:9em 5.5em minmax(0,1fr);gap:4px 14px;align-items:baseline;padding:10px 0;border-bottom:1px solid var(--line);font-size:.92rem}
+.runs .pill{justify-self:start}
+/* What happened, then who started it, in a column of its own (on a phone, after it on the right, or on the next line). */
+.runs-what{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:2px 14px;min-width:0}
+.runs-who{color:var(--muted);text-align:right;white-space:nowrap}
+.runs summary{cursor:pointer}
+.runs pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.85rem;color:var(--muted);margin:6px 0 0}
+/* On a phone: the action goes full width, and each run takes two lines: when and outcome, then what happened and who (R1.3). */
+@media (max-width:640px){
+  .sys-action .btn{width:100%}
+  .runs li{grid-template-columns:auto minmax(0,1fr)}
+  .runs-what{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-between}
+  .runs-who{margin-left:auto}
+}
