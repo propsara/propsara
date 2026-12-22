@@ -73,14 +73,15 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
 
 /** GET helper. Pass null to skip. Re-fetches when `path` changes; `reload` forces a refresh. */
 export function useGet<T>(path: string | null) {
-  const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: path !== null });
+  // `from` is the path `data` came from: while a new path loads, `data` is still the last one's.
+  const [state, setState] = useState<{ data?: T; from?: string; error?: string; loading: boolean }>({ loading: path !== null });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (path === null) { setState({ loading: false }); return; }
     let live = true;
     setState((s) => ({ ...s, loading: true, error: undefined }));
     api<T>("GET", path).then(
-      (data) => live && setState({ data, loading: false }),
+      (data) => live && setState({ data, from: path, loading: false }),
       (e: Error) => live && setState({ error: e.message, loading: false }),
     );
     return () => { live = false; };

@@ -1,6 +1,7 @@
 # Search: full-width map and filter bar: requirements
 
-**Status:** Draft, for review (revised 16 Dec 2026 after the first review)
+**Status:** Record
+Agreed with the product manager on 22 Dec 2026. First drafted on 16 Dec 2026 and revised after the first review.
 **Date:** 16 Dec 2026
 **Design:** [design.md](design.md) · **Tasks:** [tasks.md](tasks.md) · **Mockups:** [mockups/](mockups/)
 
@@ -37,6 +38,8 @@ They were made by adding styles to the live page, so the map, plots and pictures
 
 - Price labels on pins in place of the house pin (open question 1).
 - Changing which filters exist or what the Filters panel contains.
+- Showing more than the first 50 plots on the map. A wide, zoomed-out map makes the limit easier to notice; it could be a later change.
+- Outlining the selected plot's boundary on the map (D8).
 - Redesigning the plot cards.
 - A list-only view on larger screens.
 - Remembering the view between visits other than through the URL.
@@ -65,15 +68,16 @@ Larger screens are wider than 900 px, the breakpoint the page already uses.
   - the price and the price per sq.yd;
   - the size and facing;
   - the fair-price chip (larger screens only);
-  - a "View plot" button and a Call button.
-- **R2.5** The × button, the Escape key, or a click on the map away from any pin shall close the panel and clear the selection. If a filter change removes the selected plot from the results, the selection is cleared too.
-- **R2.6** "View plot" opens the plot page. Call behaves as the Call button on the cards does today: the number is fetched on the tap, and a signed-in buyer's lead reaches the seller.
+  - a "View plot" button, a Call button and a WhatsApp button (D9).
+- **R2.5** The × button, the Escape key, or a click on the map away from any pin shall close the panel and clear the selection. If a filter change removes the selected plot from the results, the selection is cleared too. Moving the map keeps the selection, even when the plot leaves the results.
+- **R2.6** "View plot" opens the plot page. Call and WhatsApp behave as the buttons on the cards do today: the number is fetched on the tap, and a signed-in buyer's lead reaches the seller.
 
 ### R3 Phones
 
-- **R3.1** The List and Map buttons shall leave the filter bar. A floating button at the bottom centre of the screen shall switch views: "Map" over the list, "List" over the map.
+- **R3.1** The List and Map buttons shall leave the filter bar. A floating button at the bottom centre of the screen shall switch views: "Map" over the list, "List" over the map. The phone's view is in the URL too (R1.4), so Back returns to the list.
 - **R3.2** The map view on phones shall use the plot panel (R2.4), not popups.
 - **R3.3** The map view shall fill the screen from the filter bar to the bottom edge.
+- **R3.4** Over the map, the floating button and the plot panel shall sit above the map's credits (OpenStreetMap, and APCRDA with the copy date), which stay readable (D10).
 
 ### R4 Filter bar
 
@@ -99,10 +103,17 @@ Larger screens are wider than 900 px, the breakpoint the page already uses.
 | D3 | In map and list, a selected plot is shown by its card, not by a panel | The list already has room for the full card. Two copies of the same plot would compete. |
 | D4 | The view lives in the URL only | Shareable and works with Back, with no stored state to surprise anyone on their next visit. |
 | D5 | Filters keep native selects, restyled | The names-inside look needs no custom dropdown, and native selects keep keyboard, screen reader and phone picker behaviour for free. |
+| D6 | No price labels on pins for now (open question 1) | Agreed 22 Dec 2026. The gold house pin is part of PropSara's look, and at the zooms people use most, plots are grouped into clusters anyway. |
+| D7 | Map and list stays the default on larger screens (open question 3) | Agreed 22 Dec 2026. Full map only through the button or a `view=map` link. |
+| D8 | The selected plot's boundary is not outlined in this change (open question 4) | Agreed 22 Dec 2026. Drawing it is developer work on the APCRDA drawings, and for a listing whose plot number is hidden, an outline makes the plot easier to find in APCRDA's app. It could come later, for plots whose number is shown. The selection is marked by the navy pin, the outlined card and the panel. |
+| D9 | The panel has WhatsApp as well as Call | Agreed 22 Dec 2026. The list cards have both, and many buyers prefer WhatsApp. |
+| D10 | On the phone map, the floating button and the panel are lifted above the map's credits | Found while building: in the mockup the List button covered part of the credit line. PropSara credits OpenStreetMap and APCRDA, with the copy date, wherever the data is shown. |
 
 ## Open questions
 
-1. **Price labels on pins?** Many map searches show "₹14.2 Cr" tags instead of icons, so prices can be compared without clicking. Proposal: not now. The gold house pin is part of PropSara's look, and at the zooms people use most, plots are grouped into clusters anyway.
-2. **Turn the LPS overlay on in full map?** *Answered 17 Dec 2026:* the user chose to have it on by default on every map (spec 2026-12-15-apcrda-local-copy, R5.1). Visitors can still untick it. Remembering an unticked box between visits is not planned.
-3. **Default view on larger screens.** Proposal: map and list stays the default; full map only through the button or a `view=map` link.
-4. **Outline the selected plot on the map?** Today's design marks the selection with the navy pin, the outlined card and the panel. It could also draw the plot's own boundary in gold from zoom 16. But for a listing whose plot code is hidden (all 418 imported plots), the outline makes it easy to find the plot in APCRDA's app and read its number. The pin already sits on the plot's centre, so this makes it easier, not newly possible. Proposal: outline only plots whose code is shown; hidden ones keep the navy pin.
+All answered on 22 Dec 2026:
+
+1. **Price labels on pins?** No, not now (D6).
+2. **Turn the LPS overlay on in full map?** Answered 17 Dec 2026: on by default on every map (spec 2026-12-15-apcrda-local-copy, R5.1). Visitors can still untick it.
+3. **Default view on larger screens?** Map and list (D7).
+4. **Outline the selected plot on the map?** Not in this change (D8).

@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useGet } from "../api";
 import { Loading } from "../components/bits";
 import Icon from "../components/Icon";
 import MapView, { type Bounds } from "../components/MapView";
 import PlotCard from "../components/PlotCard";
-import { FACINGS, type Meta, type PlotPage } from "../types";
-import { T } from "../i18n";
+import PlotPanel from "../components/PlotPanel";
+import { FACINGS, type Meta, type Plot, type PlotPage } from "../types";
+import { T, useT } from "../i18n";
 
 /** True on phone-sized screens, and stays in step when the window is resized or rotated. */
 function useMobile(query = "(max-width: 900px)") {
@@ -20,25 +21,71 @@ function useMobile(query = "(max-width: 900px)") {
   return mobile;
 }
 
+/** A filter in the bar: a native select with the filter's name inside the control, before the chosen value, and tinted
+ * when a value is chosen (spec 2026-12-16-search-full-map, R4.2, R4.3). The label wraps the select, so a click on the name opens it. */
+function FilterSelect({ name, value, onChange, children }: { name: string; value: string; onChange(v: string): void; children: ReactNode }) {
+  const { t } = useT();
+  const label = t(name);
+  const nameEl = useRef<HTMLSpanElement>(null);
+  const [width, setWidth] = useState(0);
+  // The chosen value starts after the name, whose width depends on the language and on the font having loaded.
+  useLayoutEffect(() => {
+    let live = true;
+    const measure = () => { if (live) setWidth(nameEl.current?.offsetWidth ?? 0); };
+    measure();
+    void document.fonts?.ready.then(measure);
+    return () => { live = false; };
+  }, [label]);
+  return (
+    <label className={"fsel" + (value ? " on" : "")} style={{ "--lw": `${width}px` } as CSSProperties}>
+      <span ref={nameEl}>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>{children}</select>
+    </label>
+  );
+}
+
 const KEYS = ["type", "village", "facing", "minSize", "maxSize", "maxPrice", "q", "sort"] as const;
 
 export default function Search() {
   const [sp, setSp] = useSearchParams();
+  const { t } = useT();
   const meta = useGet<Meta>("/meta");
   // The first load fits the map to the matching plots. After that the list always follows the map: pan or zoom and it updates.
   const [first, setFirst] = useState(true);
   const [bounds, setBounds] = useState<Bounds | null>(null);
   const [more, setMore] = useState(false);
   const popRef = useRef<HTMLDivElement>(null);
-  // On a phone the list comes first and the map is a toggle: the screen is too small for both, and a map
-  // that is not on screen must not narrow the search to its area. On a larger screen both are always shown.
+  // Two views (R1): map and list, or the map alone (`view=map`). The view is in the address, so a link keeps it and Back returns to the
+  // previous one. On a larger screen the map is always there and the list slides out of the way. On a phone the screen is too small
+  // for both: the list comes first and the map is the other view.
   const mobile = useMobile();
-  const [view, setView] = useState<"list" | "map">("list");
-  const showMap = !mobile || view === "map";
-  const showList = !mobile || view === "list";
-  const switchView = (v: "list" | "map") => { setView(v); setBounds(null); setFirst(true); };
+  const mapOnly = sp.get("view") === "map";
+  const showMap = !mobile || mapOnly;
+  const showList = !mobile || !mapOnly;
+  // On a phone, a map that is not on screen must not narrow the search to its area, so switching views searches the whole area again.
+  // On a larger screen the map stays as it was (R1.3).
+  const [seenView, setSeenView] = useState(mapOnly);
+  if (seenView !== mapOnly) {
+    setSeenView(mapOnly);
+    if (mobile) { setBounds(null); setFirst(true); }
+  }
+  const setView = (map: boolean) => {
+    const n = new URLSearchParams(sp);
+    if (map) n.set("view", "map"); else n.delete("view");
+    setSp(n); // a new history entry, unlike filter changes
+  };
 
-  // One screen: map on the left, plots on the right. The footer is hidden so the map gets the full height.
+  // The plot picked on the map (R2). The whole plot is kept, so its pin and panel stay while the map moves, even after it leaves the results.
+  const [selected, setSelected] = useState<Plot | null>(null);
+  const [panelEl, setPanelEl] = useState<HTMLDivElement | null>(null);
+  const mapCol = useRef<HTMLDivElement>(null);
+  const deselect = (focusMap: boolean) => {
+    setSelected(null);
+    // Focus was in the panel, which is gone: give it to the map rather than lose it.
+    if (focusMap) mapCol.current?.querySelector<HTMLElement>(".leaflet-container")?.focus({ preventScroll: true });
+  };
+
+  // One screen: map and plots side by side. The footer is hidden so the map gets the full height.
   useEffect(() => { document.body.classList.add("fullmap"); return () => document.body.classList.remove("fullmap"); }, []);
   // Close the filter menu on an outside click or Escape.
   useEffect(() => {
@@ -53,34 +100,64 @@ export default function Search() {
   KEYS.forEach((k) => sp.get(k) && params.set(k, sp.get(k)!));
   params.set("limit", "50");
   if (!first && bounds && showMap) Object.entries(bounds).forEach(([k, v]) => params.set(k, String(v)));
-  const { data, error } = useGet<PlotPage>("/plots?" + params.toString());
+  const { data, from, error } = useGet<PlotPage>("/plots?" + params.toString());
   // Runs after the map has fitted itself to the first results; from then on searches use the visible area.
   useEffect(() => { if (data && first) setFirst(false); }, [data, first]);
+
+  // After a filter change, the selection goes if the first results for the new filters do not include it (R2.5). Results of a search
+  // with the old filters do not count: one can still arrive after the change.
+  const filterKey = (q: URLSearchParams) => KEYS.map((k) => q.get(k) ?? "").join("|");
+  const checkFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!data || !from || checkFor.current !== filterKey(new URLSearchParams(from.split("?")[1]))) return;
+    checkFor.current = null;
+    setSelected((s) => (s && data.items.some((p) => p.id === s.id) ? s : null));
+  }, [data, from]);
 
   const set = (k: string, v: string) => {
     const n = new URLSearchParams(sp);
     v ? n.set(k, v) : n.delete(k);
     setFirst(true); // a changed filter looks at the whole area again, then fits the map to what it finds
+    checkFor.current = filterKey(n);
     setSp(n, { replace: true });
   };
   const val = (k: string) => sp.get(k) ?? "";
   const extra = ["minSize", "maxSize", "maxPrice", "sort"].filter((k) => sp.get(k)).length;
   const filtered = KEYS.some((k) => sp.get(k));
-  const clear = () => { setFirst(true); setBounds(null); setSp({}, { replace: true }); setMore(false); };
+  const clear = () => {
+    setFirst(true); setBounds(null); setMore(false);
+    checkFor.current = filterKey(new URLSearchParams());
+    setSp(mapOnly ? { view: "map" } : {}, { replace: true }); // clearing the filters keeps the view
+  };
+
+  const total = data?.total ?? 0;
+  const plotsWord = t(total === 1 ? "plot" : "plots");
+  // The map's own button switches the views on a larger screen (R1.2, R1.6); a phone has the floating button instead (R3.1).
+  const mapButton = mobile ? null : (
+    <button type="button" className="map-toggle" aria-controls="results" aria-expanded={!mapOnly}
+      aria-label={mapOnly ? `${t("Show list")}, ${total} ${plotsWord}` : t("Expand map")} onClick={() => setView(!mapOnly)}>
+      <Icon name={mapOnly ? "list" : "expand"} size={18} />
+      {mapOnly ? <><T>Show list</T> <span className="n">({total})</span></> : <T>Expand map</T>}
+    </button>
+  );
 
   return (
-    <div className="mapapp">
+    <div className="mapapp" data-view={mapOnly ? "map" : "split"}>
       <div className="mapbar">
-        <div className="filters compact">
-          <div><label htmlFor="b-type"><T>Type</T></label><select id="b-type" value={val("type")} onChange={(e) => set("type", e.target.value)}>
-            <option value=""><T>Any</T></option><option value="Residential"><T>Residential</T></option><option value="Commercial"><T>Commercial</T></option></select></div>
-          <div><label htmlFor="b-vil"><T>Location</T></label><select id="b-vil" value={val("village")} onChange={(e) => set("village", e.target.value)}>
-            <option value=""><T>Any</T></option>{meta.data?.villages.map((v) => <option key={v.name}>{v.name}</option>)}</select></div>
-          <div><label htmlFor="b-face"><T>Facing</T></label><select id="b-face" value={val("facing")} onChange={(e) => set("facing", e.target.value)}>
-            <option value=""><T>Any</T></option>{FACINGS.map((f) => <option key={f}>{f}</option>)}</select></div>
-          {filtered && <div className="clear-filters"><button type="button" className="btn alt" onClick={clear}><Icon name="close" size={16} /> <T>Clear filters</T></button></div>}
+        <div className="fbar">
+          <FilterSelect name="Type" value={val("type")} onChange={(v) => set("type", v)}>
+            <option value="">{t("Any")}</option><option value="Residential">{t("Residential")}</option><option value="Commercial">{t("Commercial")}</option>
+          </FilterSelect>
+          <FilterSelect name="Location" value={val("village")} onChange={(v) => set("village", v)}>
+            <option value="">{t("Any")}</option>{meta.data?.villages.map((v) => <option key={v.name}>{v.name}</option>)}
+          </FilterSelect>
+          <FilterSelect name="Facing" value={val("facing")} onChange={(v) => set("facing", v)}>
+            <option value="">{t("Any")}</option>{FACINGS.map((f) => <option key={f}>{f}</option>)}
+          </FilterSelect>
           <div className="pop" ref={popRef}>
-            <button type="button" className="btn alt" aria-expanded={more} aria-haspopup="dialog" onClick={() => setMore(!more)}><Icon name="sliders" size={16} /> Filters{extra ? ` (${extra})` : ""}</button>
+            <button type="button" className={"btn alt fbtn" + (extra ? " on" : "")} aria-expanded={more} aria-haspopup="dialog" onClick={() => setMore(!more)}><Icon name="sliders" size={16} /> <T>Filters</T>{extra ? ` (${extra})` : ""}</button>
+            {/* On a phone the menu is a sheet from the bottom of the screen, over a shade that closes it (R4.5). */}
+            {more && <div className="pop-shade" aria-hidden="true" onClick={() => setMore(false)} />}
             {more && <div className="pop-panel" role="dialog" aria-label="More filters">
               <div><label htmlFor="b-min"><T>Min size (sq.yd)</T></label><select id="b-min" value={val("minSize")} onChange={(e) => set("minSize", e.target.value)}>
                 <option value=""><T>Any</T></option>{[120, 150, 200, 300, 500, 1000].map((n) => <option key={n}>{n}</option>)}</select></div>
@@ -96,17 +173,24 @@ export default function Search() {
               </div>
             </div>}
           </div>
-          {mobile && <div className="view-toggle" role="group" aria-label="Results view">
-            <button type="button" className={"btn sm " + (view === "list" ? "" : "alt")} aria-pressed={view === "list"} onClick={() => switchView("list")}><T>List</T></button>
-            <button type="button" className={"btn sm " + (view === "map" ? "" : "alt")} aria-pressed={view === "map"} onClick={() => switchView("map")}><T>Map</T></button>
-          </div>}
-          {data && <div className="plot-count" aria-live="polite"><b>{data.total}</b> <T>{data.total === 1 ? "plot" : "plots"}</T>{data.items.length < data.total && <span className="muted"> · first {data.items.length}</span>}</div>}
+          {filtered && <button type="button" className="fclear" onClick={clear}><Icon name="close" size={16} /> <T>Clear filters</T></button>}
         </div>
+        {data && <div className="plot-count" aria-live="polite"><b>{data.total}</b> {plotsWord}{data.items.length < data.total && <span> · first {data.items.length}</span>}</div>}
       </div>
       {!data ? <div className="wrap"><Loading error={error} /></div> : (
-        <div className={"mapsplit" + (mobile && showMap ? " map-only" : "")}>
-          {showMap && <MapView plots={data.items} fit={first} onMove={setBounds} height="100%" />}
-          {showList && <div className="list">{data.items.length === 0 ? <p className="muted" style={{ padding: 16 }}><T>No plots match. Try clearing a filter.</T></p> : data.items.map((p) => <PlotCard key={p.id} plot={p} row />)}</div>}
+        <div className="mapsplit" data-view={mapOnly ? "map" : "split"}>
+          {showMap && (
+            // Escape clears the selection while the focus is on the map or in the panel (R2.5).
+            <div className="mapcol" ref={mapCol} onKeyDown={(e) => { if (e.key === "Escape" && selected) deselect(!!panelEl?.contains(document.activeElement)); }}>
+              <MapView plots={data.items} fit={first} onMove={setBounds} height="100%" selected={selected} onSelect={setSelected} keepClear={panelEl} cornerControl={mapButton} />
+              {/* In map and list the selected plot is shown by its card; with the map alone, by the panel (R2.3, R2.4). */}
+              {selected && mapOnly && <PlotPanel key={selected.id} ref={setPanelEl} plot={selected} compact={mobile} onClose={() => deselect(true)} />}
+            </div>
+          )}
+          {showList && <div className="list" id="results">{data.items.length === 0 ? <p className="muted" style={{ padding: 16 }}><T>No plots match. Try clearing a filter.</T></p>
+            : data.items.map((p) => <PlotCard key={p.id} plot={p} row selected={!mapOnly && p.id === selected?.id} />)}</div>}
+          {mobile && <button type="button" className="float-toggle" onClick={() => setView(!mapOnly)}>
+            <Icon name={mapOnly ? "list" : "map"} size={18} /> <T>{mapOnly ? "List" : "Map"}</T></button>}
         </div>)}
     </div>
   );

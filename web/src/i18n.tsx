@@ -35,6 +35,9 @@ const TE: Record<string, string> = {
   "Max size (sq.yd)": "గరిష్ట విస్తీర్ణం (చ.గ.)", "Min size (sq.yd)": "కనిష్ట విస్తీర్ణం (చ.గ.)", "Name": "పేరు", "Newest": "కొత్తవి",
   "No plots match. Try clearing a filter.": "సరిపోలే ప్లాట్లు లేవు. ఫిల్టర్ తొలగించి చూడండి.", "Price: high to low": "ధర: ఎక్కువ నుండి తక్కువ",
   "Price: low to high": "ధర: తక్కువ నుండి ఎక్కువ", "Sort": "క్రమం", "Type": "రకం", "WhatsApp number": "వాట్సాప్ నంబర్",
+  "Filters": "ఫిల్టర్లు", "Expand map": "మ్యాప్ పెద్దది చేయండి", "Show list": "జాబితా చూపించండి", "List": "జాబితా", "Map": "మ్యాప్",
+  "Selected plot": "ఎంచుకున్న ప్లాట్", "View plot": "ప్లాట్ చూడండి", "Close": "మూసివేయండి",
+  "Call the seller": "అమ్మకందారుకు కాల్ చేయండి", "WhatsApp the seller": "అమ్మకందారుకు వాట్సాప్ చేయండి",
   // Plot card and page
   "Call": "కాల్", "Compare": "పోల్చండి", "Send Enquiry": "విచారణ పంపండి", "View Details": "వివరాలు చూడండి", "✔ Verified": "✔ ధృవీకరించబడింది", "sq.yd": "చ.గ.",
   "Back": "వెనుకకు", "Chat on WhatsApp": "వాట్సాప్‌లో చాట్ చేయండి", "Owner verified": "యజమాని ధృవీకరణ", "APCRDA record": "APCRDA రికార్డు",
