@@ -84,7 +84,7 @@ Phone
   Other pages pass neither prop and keep their popups.
 - **Keyboard.** Leaflet 1.9.4 gives pins a tab stop and `role="button"` but does nothing on Enter, contrary to the first draft. Pins and clusters now act on Enter and Space through a `keydown` handler. Every pin has a `title` (plot title and price), which names it for screen readers. Redrawing replaces all pins, so the pin that had the keyboard focus gets it back afterwards (found by its `data-plot`), including when it has just become the selected pin.
 - `Search.tsx` holds the selected plot itself, not only its id, so the pin and the panel survive a pan that moves the plot out of the results or past the first 50 (R2.5).
-- **Clearing after a filter change.** The selection is checked against the first results *for the new filters*. Changing a filter can still produce one search with the old filters (see risks), so `useGet` now also returns `from`, the path its `data` came from, and the check compares the filters in `from` with the ones just chosen. Reading the filters from the URL instead was tried and failed: the old search's results and the URL change can arrive in the same render.
+- **Clearing after a filter change.** When the filters in the URL change and a plot is selected, the page asks the server whether that plot still matches: the same search with the new filters, limited to a tiny area (±0.0000001°) around its pin. If the plot is not in the answer, the selection is cleared. Checking against the page's own results was tried first, but they hold at most 50 plots, so a plot that still matched could be cleared after a broad filter such as Type. The sort order does not start a check. If the check fails, the selection stays.
 - **Map and list (R2.3):** `PlotCard` gets `selected?: boolean` (row cards). The selected card gets `is-selected` (`outline: 3px solid var(--brand)`), `aria-current`, and scrolls into view with `scrollIntoView({ block: "nearest" })`, smoothly unless reduced motion is on. Cards are only marked while the list is showing.
 - **Panel (R2.4–R2.6):** a new `PlotPanel` component.
   - Props: `plot`, `onClose`, `compact` (phones), and a `ref` for the map to keep clear of. It is keyed by plot id, so each selection starts fresh.
@@ -92,6 +92,13 @@ Phone
   - "View plot" links to `/plots/:id`. Call and WhatsApp reuse the card's reach logic, which moves out of `PlotCard` into a `useReach(plot)` hook shared by both.
   - It is a `div role="region" aria-label="Selected plot"` (not `section`, which has page-level padding in `styles.css`). Escape on the map or in the panel clears the selection. When the panel closes with focus inside it (× or Escape), focus moves to the map.
   - `MapView` takes the panel's element as `keepClear`. When a pin is selected under the panel, the map pans up by just enough to show the whole pin above it. Pins elsewhere do not move the map.
+
+### Filter changes (R6)
+
+- Before: `set()` set `first` to true before the URL had the new filter, so the page first searched the *old* filters over the whole area. An effect then set `first` back to false as soon as any results were on screen, which were the old ones, so the new filters were searched only within the map's area and the map never fitted.
+- Now `fitting` replaces `first`. It is set during render whenever the filters in the URL change (all of `KEYS` but `sort`), and on a phone when the view changes, together with clearing `bounds`. So it follows the URL however it changes, and never runs ahead of it.
+- While `fitting`, the search leaves out the map's area. `useGet` now also returns `from`, the path its `data` came from, and the map is told to fit (`fit={fitNow}`) only when `from` is the current path, so it never fits to the previous results still on screen. `fitting` then ends. Because `bounds` was cleared, that causes no new search; the fit's own `moveend` narrows the list to the fitted view, as on first load.
+- Each filter change makes two searches, the whole area and then the fitted view, instead of three or four.
 
 ### Filter bar (R4)
 
@@ -124,12 +131,12 @@ The panel's size and facing line uses the plot's facing as stored ("East-West fa
 
 | File | Change |
 | --- | --- |
-| `web/src/pages/Search.tsx` | `view` from the URL for both screen sizes; the selected plot and the check after a filter change; `FilterSelect` (`.fsel`), order and count placement; the map button; `PlotPanel`; phone floating button replaces `.view-toggle`; Escape |
+| `web/src/pages/Search.tsx` | `view` from the URL for both screen sizes; filter changes search the whole area and fit the map (R6); the selected plot and the check after a filter change; `FilterSelect` (`.fsel`), order and count placement; the map button; `PlotPanel`; phone floating button replaces `.view-toggle`; Escape |
 | `web/src/components/MapView.tsx` | `selected`, `onSelect`, `keepClear`, `cornerControl`; selected pin icon; selected plot left out of clusters; Enter and Space on pins and clusters; focus kept across redraws; map click clears; pan clear of the panel; one search after a resize |
 | `web/src/components/PlotPanel.tsx` | new |
 | `web/src/components/PlotCard.tsx` | `selected` prop, outline and scroll into view; `PlotThumb` and `useReach` moved out of the card for the panel to share |
 | `web/src/components/Icon.tsx` | `expand` and `list` icons |
-| `web/src/api.ts` | `useGet` also returns `from`, the path its data came from (added field; nothing else changes) |
+| `web/src/api.ts` | `useGet` also returns `from`, the path its data came from, so the search page can tell when the results it waits for have arrived (added field; nothing else changes) |
 | `web/src/styles.css` | `.mapsplit[data-view]`, map button, panel, selected card, `.fsel`, bar order and heights, phone row and bottom sheet, floating button, reduced motion |
 | `web/src/i18n.tsx` | new strings |
 
@@ -163,7 +170,7 @@ The web app has no test runner. Checks are scripted in a real browser (Playwrigh
 | Risk | Mitigation |
 | --- | --- |
 | Animating `grid-template-columns` jitters the map while Leaflet re-measures | Checked in Chrome: the map re-measures each frame and keeps its centre, and searches once at the end. If it jitters on slower machines, slide the list with `transform` and change the columns once at the end. |
-| Changing a filter runs one search with the old filters first (existing behaviour, not changed here) | `set()` resets `first` before the URL has the new filter, so the page searches the old filters over the whole area, then over the map's area, then the new filters. Results are right in the end, but two searches are wasted per change, and "a changed filter looks at the whole area again" does not actually happen. The selection check reads `from` so it is not misled. Left for a developer to decide. |
+| Zooming on every filter change moves a buyer away from the area they were studying | Agreed with the product manager (D11). The sort order does not move the map. |
 | A selected plot taken out of its cluster makes the cluster's count look wrong | The count drops by one while the plot is shown on its own, which is accurate. |
 | Telugu filter names are longer and the bar wraps on smaller laptops | The bar is a flex row that may wrap to a second line on larger screens; checked in the Telugu screenshots. |
 | Hidden scrollbars hide that the phone row scrolls | The row bleeds to the screen edge, so the last visible control is cut off, which shows there is more. |

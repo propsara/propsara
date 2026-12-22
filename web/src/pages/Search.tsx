@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
-import { useGet } from "../api";
+import { api, useGet } from "../api";
 import { Loading } from "../components/bits";
 import Icon from "../components/Icon";
 import MapView, { type Bounds } from "../components/MapView";
@@ -45,14 +45,20 @@ function FilterSelect({ name, value, onChange, children }: { name: string; value
 }
 
 const KEYS = ["type", "village", "facing", "minSize", "maxSize", "maxPrice", "q", "sort"] as const;
+/** The keys that decide which plots match. The sort order only changes which come first. */
+const FILTERS = KEYS.filter((k) => k !== "sort");
 
 export default function Search() {
   const [sp, setSp] = useSearchParams();
   const { t } = useT();
   const meta = useGet<Meta>("/meta");
-  // The first load fits the map to the matching plots. After that the list always follows the map: pan or zoom and it updates.
-  const [first, setFirst] = useState(true);
+  // The first load, and every change of filters, searches the whole area and fits the map to the plots it finds (R6). Then the list
+  // follows the map again: pan or zoom and it updates. A change is noticed however it comes (a filter, Clear filters, Back, a link).
+  const [fitting, setFitting] = useState(true);
   const [bounds, setBounds] = useState<Bounds | null>(null);
+  const filters = FILTERS.map((k) => sp.get(k) ?? "").join("|");
+  const [seenFilters, setSeenFilters] = useState(filters);
+  if (seenFilters !== filters) { setSeenFilters(filters); setFitting(true); setBounds(null); }
   const [more, setMore] = useState(false);
   const popRef = useRef<HTMLDivElement>(null);
   // Two views (R1): map and list, or the map alone (`view=map`). The view is in the address, so a link keeps it and Back returns to the
@@ -67,7 +73,7 @@ export default function Search() {
   const [seenView, setSeenView] = useState(mapOnly);
   if (seenView !== mapOnly) {
     setSeenView(mapOnly);
-    if (mobile) { setBounds(null); setFirst(true); }
+    if (mobile) { setBounds(null); setFitting(true); }
   }
   const setView = (map: boolean) => {
     const n = new URLSearchParams(sp);
@@ -77,6 +83,8 @@ export default function Search() {
 
   // The plot picked on the map (R2). The whole plot is kept, so its pin and panel stay while the map moves, even after it leaves the results.
   const [selected, setSelected] = useState<Plot | null>(null);
+  const selectedNow = useRef(selected);
+  selectedNow.current = selected;
   const [panelEl, setPanelEl] = useState<HTMLDivElement | null>(null);
   const mapCol = useRef<HTMLDivElement>(null);
   const deselect = (focusMap: boolean) => {
@@ -99,34 +107,42 @@ export default function Search() {
   const params = new URLSearchParams();
   KEYS.forEach((k) => sp.get(k) && params.set(k, sp.get(k)!));
   params.set("limit", "50");
-  if (!first && bounds && showMap) Object.entries(bounds).forEach(([k, v]) => params.set(k, String(v)));
-  const { data, from, error } = useGet<PlotPage>("/plots?" + params.toString());
-  // Runs after the map has fitted itself to the first results; from then on searches use the visible area.
-  useEffect(() => { if (data && first) setFirst(false); }, [data, first]);
+  if (!fitting && bounds && showMap) Object.entries(bounds).forEach(([k, v]) => params.set(k, String(v)));
+  const path = "/plots?" + params.toString();
+  const { data, from, error } = useGet<PlotPage>(path);
+  // The whole area's results for these filters are in (not the last search's, which stay on screen while this one loads):
+  // the map fits itself to them, and from then on searches use the visible area.
+  const fitNow = fitting && !!data && from === path;
+  useEffect(() => { if (fitNow) setFitting(false); }, [fitNow]);
 
-  // After a filter change, the selection goes if the first results for the new filters do not include it (R2.5). Results of a search
-  // with the old filters do not count: one can still arrive after the change.
-  const filterKey = (q: URLSearchParams) => KEYS.map((k) => q.get(k) ?? "").join("|");
-  const checkFor = useRef<string | null>(null);
+  // After a filter change, the selection stays only if its plot still matches (R2.5). The results show at most the first 50 plots,
+  // so the server is asked about this plot alone, by a tiny area around its pin.
   useEffect(() => {
-    if (!data || !from || checkFor.current !== filterKey(new URLSearchParams(from.split("?")[1]))) return;
-    checkFor.current = null;
-    setSelected((s) => (s && data.items.some((p) => p.id === s.id) ? s : null));
-  }, [data, from]);
+    const s = selectedNow.current;
+    if (!s || s.lat == null || s.lng == null) return;
+    const q = new URLSearchParams();
+    FILTERS.forEach((k) => sp.get(k) && q.set(k, sp.get(k)!));
+    const near = { minLat: s.lat - 1e-7, maxLat: s.lat + 1e-7, minLng: s.lng - 1e-7, maxLng: s.lng + 1e-7 };
+    Object.entries(near).forEach(([k, v]) => q.set(k, String(v)));
+    q.set("limit", "50");
+    let live = true;
+    api<PlotPage>("GET", "/plots?" + q.toString()).then(
+      (r) => { if (live && !r.items.some((p) => p.id === s.id)) setSelected((cur) => (cur?.id === s.id ? null : cur)); },
+      () => { /* keep the selection if the check fails */ },
+    );
+    return () => { live = false; };
+  }, [filters]); // eslint-disable-line react-hooks/exhaustive-deps -- only a change of filters starts a check
 
   const set = (k: string, v: string) => {
     const n = new URLSearchParams(sp);
     v ? n.set(k, v) : n.delete(k);
-    setFirst(true); // a changed filter looks at the whole area again, then fits the map to what it finds
-    checkFor.current = filterKey(n);
     setSp(n, { replace: true });
   };
   const val = (k: string) => sp.get(k) ?? "";
   const extra = ["minSize", "maxSize", "maxPrice", "sort"].filter((k) => sp.get(k)).length;
   const filtered = KEYS.some((k) => sp.get(k));
   const clear = () => {
-    setFirst(true); setBounds(null); setMore(false);
-    checkFor.current = filterKey(new URLSearchParams());
+    setMore(false);
     setSp(mapOnly ? { view: "map" } : {}, { replace: true }); // clearing the filters keeps the view
   };
 
@@ -182,7 +198,7 @@ export default function Search() {
           {showMap && (
             // Escape clears the selection while the focus is on the map or in the panel (R2.5).
             <div className="mapcol" ref={mapCol} onKeyDown={(e) => { if (e.key === "Escape" && selected) deselect(!!panelEl?.contains(document.activeElement)); }}>
-              <MapView plots={data.items} fit={first} onMove={setBounds} height="100%" selected={selected} onSelect={setSelected} keepClear={panelEl} cornerControl={mapButton} />
+              <MapView plots={data.items} fit={fitNow} onMove={setBounds} height="100%" selected={selected} onSelect={setSelected} keepClear={panelEl} cornerControl={mapButton} />
               {/* In map and list the selected plot is shown by its card; with the map alone, by the panel (R2.3, R2.4). */}
               {selected && mapOnly && <PlotPanel key={selected.id} ref={setPanelEl} plot={selected} compact={mobile} onClose={() => deselect(true)} />}
             </div>

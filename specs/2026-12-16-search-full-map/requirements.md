@@ -69,7 +69,7 @@ Larger screens are wider than 900 px, the breakpoint the page already uses.
   - the size and facing;
   - the fair-price chip (larger screens only);
   - a "View plot" button, a Call button and a WhatsApp button (D9).
-- **R2.5** The × button, the Escape key, or a click on the map away from any pin shall close the panel and clear the selection. If a filter change removes the selected plot from the results, the selection is cleared too. Moving the map keeps the selection, even when the plot leaves the results.
+- **R2.5** The × button, the Escape key, or a click on the map away from any pin shall close the panel and clear the selection. If a filter change means the selected plot no longer matches, the selection is cleared too. Moving the map keeps the selection, even when the plot leaves the results.
 - **R2.6** "View plot" opens the plot page. Call and WhatsApp behave as the buttons on the cards do today: the number is fetched on the tap, and a signed-in buyer's lead reaches the seller.
 
 ### R3 Phones
@@ -94,6 +94,14 @@ Larger screens are wider than 900 px, the breakpoint the page already uses.
 - **R5.3** All new text shall be translated in the Telugu view, like the rest of the page.
 - **R5.4** The new parts shall work in the dark colour scheme.
 
+### R6 Filter changes zoom the map
+
+Found while building (22 Dec 2026), on the live site too: after a filter change the page kept searching only the part of the map on screen, and the map never moved. Zoomed in on one village, picking another gave "0 plots" although it had 28; zoomed out, picking a village with one plot left a single pin to find on a map of the whole capital.
+
+- **R6.1** Changing a filter, or clearing the filters, shall search the whole capital again and zoom the map to fit the plots found (no closer than the zoom the first load uses). After that the list follows the map again (R5.1). This holds however the filters change: a filter, Clear filters, Back or a link.
+- **R6.2** Changing only the sort order shall leave the map where it is.
+- **R6.3** A filter change shall not search with the old filters on the way.
+
 ## Decisions
 
 | # | Decision | Why |
@@ -108,6 +116,7 @@ Larger screens are wider than 900 px, the breakpoint the page already uses.
 | D8 | The selected plot's boundary is not outlined in this change (open question 4) | Agreed 22 Dec 2026. Drawing it is developer work on the APCRDA drawings, and for a listing whose plot number is hidden, an outline makes the plot easier to find in APCRDA's app. It could come later, for plots whose number is shown. The selection is marked by the navy pin, the outlined card and the panel. |
 | D9 | The panel has WhatsApp as well as Call | Agreed 22 Dec 2026. The list cards have both, and many buyers prefer WhatsApp. |
 | D10 | On the phone map, the floating button and the panel are lifted above the map's credits | Found while building: in the mockup the List button covered part of the credit line. PropSara credits OpenStreetMap and APCRDA, with the copy date, wherever the data is shown. |
+| D11 | A filter change zooms the map to fit the plots found (R6) | Agreed 22 Dec 2026. It is what the page was meant to do, and how map searches usually behave. The other choice, leaving the map where it is with a note such as "28 more plots outside this view", keeps a buyer's place but leaves them to find the plots. |
 
 ## Open questions
 

@@ -36,6 +36,8 @@ Built on 22 Dec 2026, after the product manager agreed the brief and the answers
   *Covers R5.3, R5.4.*
 - [x] **T11 Browser checks.** Run the checks in design section 7 on a 1440 px and a 1280 px screen and a 390 px phone. Record the results here.
   *Covers R1–R5.*
+- [x] **T13 Filter changes zoom the map.** `fitting` set when the URL's filters change, not before; fit only to the results of the whole-area search (`from` from `useGet`); sort order excluded; the selection check asks the server about the selected plot alone.
+  *Covers R6, R2.5. Done when:* zoomed in on one village, picking another shows all its plots with the map moved to them, and no search uses the old filters.
 - [x] **T12 Close.** Status `Record` in `specs/README.md`, as for every change made with a product manager.
 
 ## T11 results
@@ -80,5 +82,20 @@ Run on 22 Dec 2026 against the local app (`npm run dev`, local copy of the APCRD
 | R3.2 A tap selects; the compact panel spans the width (8 px each side) above the List button, with no chip; no popups | Pass |
 | R3.4 The List button and the panel sit above the credits | Pass |
 | The floating button does not cover the last card in the list | Pass |
+
+**R6, filter changes (1440 × 900, T13)**
+
+Before the fix, on the live code and on this branch: zoomed in over Velagapudi, picking Rayapudi (28 plots) gave "0 plots"; from the whole capital, picking Borupalem (1 plot) left the map at zoom 12.
+
+| Check | Result |
+| --- | --- |
+| R6.1 Zoomed in over Velagapudi, picking Rayapudi finds its 28 plots, all on screen | Pass |
+| R6.1 From the whole capital, picking Borupalem (1 plot) zooms from 12 to 15 onto it | Pass |
+| R6.1 Clear filters shows all 417 plots again and zooms out (14 to 12) | Pass |
+| R6.1 A filter with no plots anywhere (min size 1000, max size 150) says "0 plots" and "No plots match"; widening it brings plots back | Pass |
+| R6.2 Changing the sort order leaves the map where it is and keeps searching its area | Pass |
+| R6.3 Picking a village makes two searches, both with the new filter: the whole area, then the fitted view | Pass |
+| R2.5 Type: Residential (275 plots, more than the 50 shown) keeps a selected residential plot; Type: Commercial clears it | Pass |
+| The 1440, 1280 and 390 px suites above, rerun after the fix | All pass |
 
 **R5.3, R5.4:** screenshots in Telugu (map and list with a selection, full map, filter bar at 1280 px) and in the dark scheme (full map with the panel, phone map with the panel) were checked by eye. All new text shows in Telugu; the panel, map button, filters and floating button read correctly in both schemes.
