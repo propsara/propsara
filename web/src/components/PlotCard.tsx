@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "react-router-dom";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, errorText, photoUrl, useApcrdaPicture } from "../api";
 import { SITE, waLink } from "../config";
 import PlotArt from "./PlotArt";
@@ -12,28 +12,24 @@ import Icon from "./Icon";
 import { inr, type Plot } from "../types";
 import { T } from "../i18n";
 
-export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: Plot; distanceKm?: number; row?: boolean }) {
-  const navigate = useNavigate();
-  const cmp = useCompare();
-  // Thumbnail: APCRDA's medium-zoom plan view when the plot has a code, else the seller's photo, else generated art.
+/** A plot's picture: APCRDA's medium-zoom plan view with a ring on the plot when it has a code, else the seller's photo, else generated art.
+ * Used by the cards and by the search map's plot panel. */
+export function PlotThumb({ plot: p }: { plot: Plot }) {
   const pic = useApcrdaPicture();
   const [planFailed, setPlanFailed] = useState(false);
-  const [enquiring, setEnquiring] = useState(false);
-  const [reachMsg, setReachMsg] = useState("");
-  const [reaching, setReaching] = useState(false);
   // A private plot number is never in the page, so its picture comes by listing number and is only the wide view.
   const plan = pic && !planFailed
     ? (p.plotCodeHidden ? pic(`/api/apcrda/plot/${p.id}/snapshot?zoom=far`)
       : /^[0-9A-Za-z-]{6,30}$/.test(p.plotCode) ? pic(`/api/apcrda/${encodeURIComponent(p.plotCode)}/snapshot?zoom=medium`) : null) : null;
-  const sqft = Math.round(p.sizeSqYd * 9);
-  const days = Math.max(0, Math.floor((Date.now() - new Date(p.approvedAt ?? p.createdAt).getTime()) / 86_400_000));
-  const listed = days === 0 ? "Listed today" : days === 1 ? "Listed yesterday" : days < 60 ? `Listed ${days} days ago` : `Listed ${new Date(p.approvedAt ?? p.createdAt).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}`;
-  const shareText = `${p.title} in ${p.village}: ${inr(p.totalPrice)} (₹${p.pricePerSqYd.toLocaleString("en-IN")}/sq.yd, ${p.sizeSqYd} sq.yd, ${p.facing} facing) on PropSara`;
-  const thumb = plan ? (<><img className="cover" src={plan} alt="" loading="lazy" onError={() => setPlanFailed(true)} /><span className="ring" aria-hidden="true" /></>)
+  return plan ? (<><img className="cover" src={plan} alt="" loading="lazy" onError={() => setPlanFailed(true)} /><span className="ring" aria-hidden="true" /></>)
     : p.coverPhotoId ? <img className="cover" src={photoUrl(p.coverPhotoId)} alt="" loading="lazy" /> : <PlotArt id={p.id} />;
+}
 
-  // Call or WhatsApp the dealer or owner straight from the card. The number is not in the search list: it is fetched on the tap
-  // (and, for a signed-in buyer, the seller gets the lead).
+/** Call or WhatsApp the dealer or owner straight from a card or the plot panel. The number is not in the search list: it is fetched on the tap
+ * (and, for a signed-in buyer, the seller gets the lead). */
+export function useReach(p: Plot) {
+  const [reachMsg, setReachMsg] = useState("");
+  const [reaching, setReaching] = useState(false);
   async function reach(how: "call" | "wa") {
     if (reaching) return;
     setReaching(true); setReachMsg("");
@@ -52,6 +48,25 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
     } catch (x) { tab?.close(); setReachMsg(errorText(x)); }
     finally { setReaching(false); }
   }
+  return { reach, reaching, reachMsg };
+}
+
+/** `selected` (search list cards only): the plot picked on the map, outlined and scrolled into view (spec 2026-12-16-search-full-map, R2.3). */
+export default function PlotCard({ plot: p, distanceKm, row = false, selected = false }: { plot: Plot; distanceKm?: number; row?: boolean; selected?: boolean }) {
+  const navigate = useNavigate();
+  const cmp = useCompare();
+  const [enquiring, setEnquiring] = useState(false);
+  const { reach, reaching, reachMsg } = useReach(p);
+  const sqft = Math.round(p.sizeSqYd * 9);
+  const days = Math.max(0, Math.floor((Date.now() - new Date(p.approvedAt ?? p.createdAt).getTime()) / 86_400_000));
+  const listed = days === 0 ? "Listed today" : days === 1 ? "Listed yesterday" : days < 60 ? `Listed ${days} days ago` : `Listed ${new Date(p.approvedAt ?? p.createdAt).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}`;
+  const shareText = `${p.title} in ${p.village}: ${inr(p.totalPrice)} (₹${p.pricePerSqYd.toLocaleString("en-IN")}/sq.yd, ${p.sizeSqYd} sq.yd, ${p.facing} facing) on PropSara`;
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!selected) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    box.current?.scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  }, [selected]);
 
   // A click anywhere on the card opens the plot. Links, buttons and the Compare tick keep doing their own job,
   // and selecting text or Ctrl/Cmd-click (new tab) is left alone. The title is still a real link for keyboards and screen readers.
@@ -64,10 +79,10 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
 
   // Search list: a calm horizontal card. Picture, then what it is, the price, and the two ways to get in touch.
   if (row) return (
-    <div className="rwrap"><article className="rcard clickable" onClick={openPlot}>
+    <div className="rwrap" ref={box}><article className={"rcard clickable" + (selected ? " is-selected" : "")} aria-current={selected || undefined} onClick={openPlot}>
       <div className="rthumb-box">
         <Link to={`/plots/${p.id}`} className="rthumb" aria-label={`${p.title}, open details`}>
-          <div className="rimg">{thumb}</div>
+          <div className="rimg"><PlotThumb plot={p} /></div>
           <span className="ptype">{p.type}</span>
         </Link>
       </div>
@@ -101,8 +116,7 @@ export default function PlotCard({ plot: p, distanceKm, row = false }: { plot: P
   return (
     <div className="card clickable" onClick={openPlot}>
       <Link to={`/plots/${p.id}`} className="thumb" aria-label={p.title}>
-        {plan ? (<><img className="cover" src={plan} alt="" loading="lazy" onError={() => setPlanFailed(true)} /><span className="ring" aria-hidden="true" /></>)
-          : p.coverPhotoId ? <img className="cover" src={photoUrl(p.coverPhotoId)} alt="" loading="lazy" /> : <PlotArt id={p.id} />}
+        <PlotThumb plot={p} />
         {p.badge && <span className="badge">{p.badge}</span>}
         <span className="area">{p.sizeSqYd}<small><T>sq.yd</T></small></span>
         <span className="kind">{p.type}</span>

@@ -222,6 +222,7 @@ fieldset.docs legend{font-size:.76rem;font-weight:700;letter-spacing:.04em;text-
 .sp-pin{background:none;border:0}
 .sp-pin svg{display:block;filter:drop-shadow(0 4px 5px rgba(0,0,0,.4));transition:transform .15s;transform-origin:50% 95%}
 .sp-pin:hover svg{transform:scale(1.12)}
+.sp-pin.is-selected svg{filter:drop-shadow(0 4px 6px rgba(0,0,0,.5))}
 .sp-layer-ctl{display:flex;gap:4px;align-items:center;padding:6px 10px;background:#fff;color:#0c1c26;font:600 .8rem var(--font);cursor:pointer;border-radius:8px}
 .sp-layer-box{background:#fff;border-radius:8px}
 .sp-layer-hint{padding:0 10px 6px;color:#5b6770;font:.75rem var(--font)}
@@ -278,36 +279,124 @@ fieldset.docs legend{font-size:.76rem;font-weight:700;letter-spacing:.04em;text-
 .cmp-thumb{aspect-ratio:4/3;border-radius:10px;overflow:hidden;margin-bottom:8px;background:var(--bg2)}
 .cmp-thumb img,.cmp-thumb svg{width:100%;height:100%;object-fit:cover;display:block}
 
-/* Full-screen map view: filters on top, listings on the left, map filling the rest. */
+/* Search page (spec 2026-12-16-search-full-map): the filter bar on top, then the map and the list, or the map alone.
+   The footer is hidden so the map gets the full height. */
 body.fullmap footer.site{display:none}
-.mapapp{height:calc(100vh - 66px);height:calc(100dvh - 66px);display:flex;flex-direction:column;background:var(--bg)}
-.mapbar{padding:10px clamp(12px,1.5vw,24px);background:var(--surface);border-bottom:1px solid var(--line);display:grid;gap:8px}
-.filters.compact{grid-template-columns:repeat(3,minmax(120px,200px)) auto auto auto;gap:8px;justify-content:start}
-.filters.compact .clear-filters{display:flex;align-items:flex-end}
-.filters.compact .plot-count{align-self:end;min-height:38px;display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:.95rem;color:var(--muted)}
-.filters.compact .plot-count b{color:var(--fg);font-size:1.05rem}
+.mapapp{height:calc(100vh - 69px);height:calc(100dvh - 69px);display:flex;flex-direction:column;background:var(--bg)}
+.mapbar{padding:10px clamp(12px,1.5vw,24px);background:var(--surface);border-bottom:1px solid var(--line);display:flex;gap:8px 16px;align-items:center}
+.fbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
+.plot-count{margin-left:auto;white-space:nowrap;font-size:.95rem;color:var(--muted)}
+.plot-count b{color:var(--fg);font-size:1.05rem}
+
+/* Every control in the bar is 40 px high (R4.1). A filter shows its name inside the control, before the chosen value (R4.2),
+   and is tinted navy when a value is chosen (R4.3). */
+.fsel{position:relative;margin:0;font-size:.9rem;font-weight:500;letter-spacing:0;text-transform:none;color:var(--muted)}
+.fsel span{position:absolute;left:13px;top:50%;transform:translateY(-50%);pointer-events:none;white-space:nowrap}
+.fsel::after{content:"";position:absolute;right:12px;top:50%;width:16px;height:16px;margin-top:-8px;background:var(--brand-2);pointer-events:none;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center/16px no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E") center/16px no-repeat}
+.fsel select{appearance:none;-webkit-appearance:none;display:block;width:auto;min-width:10rem;max-width:17rem;height:40px;padding:0 38px 0 calc(var(--lw,0px) + 21px);
+  border-radius:12px;border-color:color-mix(in srgb,var(--brand) 28%,var(--line));font-size:.9rem;font-weight:600;color:var(--fg);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.fsel select:hover{border-color:var(--brand)}
+.fsel option{color:var(--fg);background:var(--surface);font-weight:500}
+.fsel.on span,.fsel.on select{color:var(--brand-2)}
+.fsel.on select{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 9%,var(--surface))}
+.fbtn.btn{height:40px;padding:0 14px;font-size:.9rem;border-color:color-mix(in srgb,var(--brand) 28%,var(--line))}
+.fbtn.btn.on{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 9%,var(--surface))}
+.fclear{display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 10px;border:0;border-radius:12px;background:none;color:var(--muted);font:inherit;font-size:.9rem;font-weight:600;cursor:pointer;white-space:nowrap}
+.fclear:hover{color:var(--fg);background:var(--bg2)}
 .pop{position:relative}
 .pop-panel{position:absolute;top:calc(100% + 8px);left:0;z-index:1200;width:min(320px,92vw);background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow-lg);padding:14px;display:grid;gap:10px}
+.pop-panel label{font-size:.68rem;margin-bottom:2px}
+.pop-panel select{padding:7px 10px;font-size:.88rem}
 .pop-actions{display:flex;justify-content:space-between;gap:8px;margin-top:4px}
-@media(max-width:700px){.filters.compact{grid-template-columns:1fr 1fr}.filters.compact .plot-count{grid-column:1/-1;min-height:0}}
-.filters.compact label{font-size:.68rem;margin-bottom:2px}
-.filters.compact input,.filters.compact select{padding:7px 10px;font-size:.88rem}
-.filters.compact .btn{padding:8px 12px}
-.mapbar-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-.mapbar-row .follow{display:flex;gap:6px;align-items:center;margin:0;text-transform:none;letter-spacing:0;font-size:.9rem}
-.mapbar-row .count{margin-left:auto;color:var(--muted);font-size:.9rem}
-.mapsplit{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(480px,52%)}
+.pop-shade{display:none}
+
+/* Map and list, or the map alone (R1.1). The list slides out and back in (R1.5); once it is out it is also hidden, which takes it out of
+   the tab order. The two column sizes have the same form so the browser can animate between them. */
+.mapsplit{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(480px,52%);overflow:hidden;transition:grid-template-columns 220ms ease-out}
+.mapsplit[data-view=map]{grid-template-columns:minmax(0,1fr) minmax(0px,0%)}
 .mapsplit .list{overflow:auto;display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:auto;gap:12px;padding:14px;align-content:start}
+.mapsplit[data-view=map] .list{visibility:hidden;transition:visibility 0s 220ms}
 .mapsplit .list .card.row{min-width:0}
-.mapsplit .map{height:100%;border-radius:0;border:0;border-right:1px solid var(--line);box-shadow:none}
+.mapcol{position:relative;min-width:0;min-height:0}
+.mapsplit .map{height:100%;border-radius:0;border:0;border-right:1px solid var(--line);box-shadow:none;isolation:isolate}
+
+/* The map's button for switching views (R1.2), first in the top-right corner, above the LPS box. */
+.map-toggle{display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--brand-2);font:700 .9rem var(--font);box-shadow:var(--shadow);cursor:pointer;white-space:nowrap}
+.map-toggle:hover{border-color:var(--brand)}
+.map-toggle .n{color:var(--muted);font-weight:500}
+
+/* The selected plot: its card in the list (R2.3) and its panel over the map (R2.4). */
+.rwrap{scroll-margin:12px}
+.rcard.is-selected{border-color:var(--brand);outline:3px solid var(--brand);outline-offset:-1px}
+.pp{position:absolute;z-index:2;left:16px;bottom:28px;width:400px;max-width:calc(100% - 32px);display:grid;grid-template-columns:120px minmax(0,1fr);
+  background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow-lg);overflow:hidden}
+.pp-pic{position:relative;display:block;min-height:168px;background:var(--bg2)}
+.pp-body{min-width:0;display:flex;flex-direction:column;gap:2px;padding:12px 14px 14px}
+.pp-title{margin:0 34px 2px 0;font-size:1rem;font-weight:700;line-height:1.3}
+.pp-price{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+.pp-price b{font-size:1.3rem;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.pp-price span{font-size:.82rem;color:var(--muted)}
+.pp-meta{margin:0;font-size:.86rem;color:var(--muted)}
+.pp-error{color:var(--danger)}
+.pp .rbadges{margin-top:6px}
+.pp-actions{display:flex;gap:8px;margin-top:auto;padding-top:10px}
+.pp-actions .btn{height:40px;padding:0 16px;font-size:.9rem;box-shadow:none}
+.pp-actions .btn.icon{width:40px;padding:0}
+.pp-close{position:absolute;z-index:1;top:8px;right:8px;width:32px;height:32px;display:grid;place-items:center;padding:0;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--brand-2);cursor:pointer}
+.pp-close:hover{border-color:var(--brand)}
+.pp.compact{left:8px;right:8px;width:auto;max-width:none;grid-template-columns:84px minmax(0,1fr)}
+.pp.compact .pp-pic{min-height:0}
+.pp.compact .pp-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pp.compact .pp-body{padding:10px 12px 12px}
+
+/* No plots shown (R7): in the list, and as a toast at the top of the map when the list is hidden. The toast has the phone's
+   floating button's colours: --ink is light in the dark scheme, so they swap with it, and the button takes the text colour. */
+.noplots{display:grid;gap:10px;justify-items:start;padding:16px;color:var(--muted)}
+.noplots p{margin:0}
+.mapcol .noplots{position:absolute;z-index:1000;top:12px;left:0;right:0;margin-inline:auto;width:max-content;max-width:min(560px,calc(100% - 24px));
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 14px;padding:8px 8px 8px 16px;border-radius:14px;
+  background:var(--ink);color:var(--surface);font-weight:600;font-size:.92rem;box-shadow:var(--shadow-lg);animation:toast-in .2s ease-out both}
+.mapcol .noplots .btn,.mapcol .noplots .btn:hover{background:transparent;color:inherit;border:1.5px solid color-mix(in srgb,currentColor 45%,transparent);box-shadow:none}
+.mapcol .noplots .btn:hover{border-color:currentColor}
+@keyframes toast-in{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+
+/* The compare tray sits at the bottom left, where the panel goes: on the search page it moves right, above the map's credits. */
+@media(min-width:901px){body.fullmap .tray{left:auto;right:16px;bottom:36px}}
+
+.float-toggle{display:none}
 @media(max-width:900px){
+  /* Phones (R3, R4.5): the controls in one row that scrolls sideways, Filters first, and the count under it. */
   .mapapp{height:auto}
-  .mapsplit{grid-template-columns:minmax(0,1fr);display:flex;flex-direction:column}
-  .mapsplit .map{height:55vh!important}
-  /* Map view on a phone: the map takes the screen below the filters. */
-  .mapsplit.map-only .map{height:max(320px,calc(100dvh - 240px))!important}
-  .view-toggle{display:flex;gap:8px;align-items:flex-end}.view-toggle .btn{flex:1}.filters.compact .view-toggle{grid-column:1/-1}
-  .mapsplit .list{overflow:visible}
+  .mapbar{display:grid;gap:6px;padding:10px 12px 8px}
+  .fbar{flex-wrap:nowrap;overflow-x:auto;margin:0 -12px;padding:0 12px;scrollbar-width:none}
+  .fbar::-webkit-scrollbar{display:none}
+  .fbar>*{flex:none}
+  .fbar .pop{order:-1}
+  .plot-count{margin-left:0;font-size:.9rem}
+  /* The Filters menu cannot open inside a row that scrolls, so it is a sheet from the bottom of the screen. */
+  .pop-shade{display:block;position:fixed;inset:0;z-index:1250;background:rgba(6,20,28,.45)}
+  .pop-panel{position:fixed;top:auto;left:0;right:0;bottom:0;z-index:1300;width:auto;max-height:85vh;overflow:auto;border-radius:var(--r) var(--r) 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+  /* One view at a time. The map view fills the screen from the filter bar to the bottom edge. */
+  .mapsplit{display:flex;flex-direction:column;overflow:visible;transition:none}
+  .mapapp[data-view=map]{height:calc(100vh - 69px);height:calc(100dvh - 69px)}
+  .mapcol{flex:1;min-height:320px}
+  .mapsplit .map{border-right:0}
+  .mapsplit .list{overflow:visible;padding-bottom:80px}
+  .rwrap{scroll-margin:80px 12px 80px}
+  /* The floating button switches between the list and the map. --ink is light in the dark scheme, so the colours swap with it. */
+  .float-toggle{display:inline-flex;align-items:center;gap:8px;position:fixed;z-index:1100;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);
+    height:46px;padding:0 22px;border:0;border-radius:999px;background:var(--ink);color:var(--surface);font:700 .95rem var(--font);box-shadow:var(--shadow-lg);cursor:pointer}
+  /* Over the map, the button and the panel sit above the map's credits, which must stay readable (OpenStreetMap, APCRDA and the copy date). */
+  .mapapp[data-view=map] .float-toggle{bottom:calc(44px + env(safe-area-inset-bottom))}
+  .pp.compact{bottom:100px}
+  /* On a phone the map's zoom buttons and layers fill its top edge, so the toast sits just below them. */
+  .mapcol .noplots{top:84px}
+  body.fullmap .tray{left:16px;right:16px;bottom:72px}
+  body:has(.mapapp[data-view=map]) .tray{bottom:100px}
+  body:has(.tray) .pp.compact{bottom:170px}
 }
 
 /* The jump to the enquiry form is only useful when the form is far below, i.e. in the single-column layout. */
